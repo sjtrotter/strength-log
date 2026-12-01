@@ -1,5 +1,14 @@
 package cloud.trotter.log.strength.ui
 
+import cloud.trotter.log.strength.diag.LocalDiagLog
+import cloud.trotter.log.strength.diag.DiagnosticsViewModel
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
+import java.io.IOException
 import androidx.activity.compose.LocalActivity
 import androidx.core.app.ActivityCompat
 import cloud.trotter.log.strength.run.LocationAnswer
@@ -186,12 +195,27 @@ class StartDestinationViewModel @Inject constructor(settings: SettingsStore) : V
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ImeDiagnostics() {
+    val diagLog = LocalDiagLog.current
+    val imeVisible = WindowInsets.isImeVisible
+    val latestIme = androidx.compose.runtime.rememberUpdatedState(imeVisible)
+    LaunchedEffect(diagLog) {
+        snapshotFlow { latestIme.value }.distinctUntilChanged().collect {
+            diagLog.log("ime", "visible" to it)
+        }
+    }
+}
+
 /**
  * Hosts the app graph and its three top-level bar destinations; the workout
  * and every other destination hide the bar.
  */
 @Composable
 fun AppNavHost(startViewModel: StartDestinationViewModel = hiltViewModel()) {
+    val diagLog = LocalDiagLog.current
+    ImeDiagnostics()
     val destination by startViewModel.startDestination.collectAsStateWithLifecycle()
     val start = destination
     if (start == null) {
@@ -208,6 +232,9 @@ fun AppNavHost(startViewModel: StartDestinationViewModel = hiltViewModel()) {
     val navController = rememberNavController()
     val currentBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = currentBackStackEntry?.destination?.route
+    LaunchedEffect(currentRoute) {
+        currentRoute?.let { diagLog.log("screen", "route" to it) }
+    }
     Scaffold(
         contentWindowInsets = WindowInsets(0),
         bottomBar = {
@@ -523,6 +550,7 @@ internal fun DayRoute(
     val context = LocalContext.current
     val pendingShare by viewModel.finisher.pendingShare.collectAsStateWithLifecycle()
     val gpsNotice by viewModel.gpsNotice.collectAsStateWithLifecycle()
+    val diagLog = LocalDiagLog.current
     val locationActivity = LocalActivity.current
     val askedRun = state.cardio?.run?.runId
     var locationLaunched by rememberSaveable(askedRun) { mutableStateOf(false) }
@@ -534,7 +562,9 @@ internal fun DayRoute(
     LaunchedEffect(askedRun, state.cardio?.gpsAsk) {
         if (state.cardio?.gpsAsk == true && !locationLaunched) {
             locationLaunched = true
-            locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+            val permissions = arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+            diagLog.log("permission_request", "perms" to permissions.joinToString(","))
+            locationPermission.launch(permissions)
         }
     }
     val notificationAsked by viewModel.notificationPermissionAsked.collectAsStateWithLifecycle()
@@ -543,6 +573,7 @@ internal fun DayRoute(
         if (state.rest != null && !notificationAsked && Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             viewModel.markNotificationPermissionAsked()
+            diagLog.log("permission_request", "perms" to Manifest.permission.POST_NOTIFICATIONS)
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
@@ -737,7 +768,10 @@ private fun SetupRoute(
     onOpenBackup: () -> Unit,
     onOpenLicenses: () -> Unit,
     viewModel: SetupViewModel = hiltViewModel(),
+    diagnostics: DiagnosticsViewModel = hiltViewModel(),
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     SetupScreen(
         state = state,
@@ -760,6 +794,15 @@ private fun SetupRoute(
             onCreateCustomExercise = onCreateCustomExercise,
             onOpenBackup = onOpenBackup,
             onOpenLicenses = onOpenLicenses,
+            onShareDiagnostics = {
+                scope.launch {
+                    try {
+                        context.startActivity(diagnostics.shareIntent())
+                    } catch (_: IOException) {
+                        // A full or unavailable cache cannot produce a shareable file.
+                    }
+                }
+            },
             onBack = onBack,
         ),
     )

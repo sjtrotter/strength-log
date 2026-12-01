@@ -26,6 +26,10 @@ All app data lives in a local database and local preferences on your device
 is transmitted anywhere by the app. Uninstalling the app deletes it, unless
 you've made a backup (see below).
 
+The app keeps a small diagnostic event log on your device (no names, notes,
+typed values or locations), never uploads it, and shares it only when you tap
+Share diagnostic log.
+
 If you use the phone and watch together, the two devices sync your program
 and logged sets directly with each other over Android's on-device Wearable
 Data Layer, part of Google Play services. That transport normally runs

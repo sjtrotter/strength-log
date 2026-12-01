@@ -1598,4 +1598,6 @@
         <item quantity="other">tempo on days %1$s</item>
     </plurals>
     <string name="test_training_run_ladder">run/walk ladder on %1$s</string>
+    <string name="settings_diagnostics">Share diagnostic log</string>
+    <string name="diagnostics_share_title">Diagnostic log</string>
 </resources>

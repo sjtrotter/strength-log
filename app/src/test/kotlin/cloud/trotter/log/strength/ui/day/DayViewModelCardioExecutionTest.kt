@@ -1,5 +1,6 @@
 package cloud.trotter.log.strength.ui.day
 
+import cloud.trotter.log.strength.diag.RecordingDiagLog
 import cloud.trotter.log.strength.data.serialization.CardioRuleJson
 import cloud.trotter.log.strength.data.serialization.runResult
 import cloud.trotter.log.strength.data.CardioJudge
@@ -637,8 +638,13 @@ class DayViewModelCardioExecutionTest {
     private val alarm = FakeCardioAlarm()
     private val vms = mutableListOf<DayViewModel>()
     private val publishedCardio = mutableListOf<Long>()
+    private var publicationSucceeds = true
+    private val diagnostics = RecordingDiagLog()
     private val publisher = object : SessionPublisher by SessionPublisher.NoOp {
-        override suspend fun publishCardio(cardioSessionId: Long) { publishedCardio += cardioSessionId }
+        override suspend fun publishCardio(cardioSessionId: Long): Boolean {
+            publishedCardio += cardioSessionId
+            return publicationSucceeds
+        }
     }
 
     @Before
@@ -678,6 +684,7 @@ class DayViewModelCardioExecutionTest {
         plans = repo.plans,
         catalog = repo.catalog,
         historyRepository = repo.history,
+        diagLog = diagnostics,
     ).also { vms += it }
 
     private suspend fun prepare(fiveK: Boolean = true) {
@@ -1099,6 +1106,7 @@ class DayViewModelCardioExecutionTest {
 
     @Test
     fun aSteadyRunPastItsEndStoresItsTimeAtTheEnd() = test {
+        publicationSucceeds = false
         settings.setDistanceUnit(DistanceUnit.KM)
         prepareAuthoredCardioDay(time(CardioRole.WORK, 1500), activity = CardioActivity.ROAD_RUN)
         val vm = readyVm()
@@ -1114,6 +1122,7 @@ class DayViewModelCardioExecutionTest {
         assertEquals(5000, row.metres)
         assertEquals(1500, row.secondsAtEnd)
         assertNull(row.metresAtEnd)
+        assertEquals(false, diagnostics.events.single { it.kind == "hc_publish" }.fields["published"])
     }
 
     @Test
@@ -3469,6 +3478,40 @@ class DayViewModelCardioExecutionTest {
         runCurrent()
         assertEquals(CardioBlock(CardioActivity.ROAD_RUN, listOf(time(CardioRole.WORK, 1575, aim = 5250))),
             repo.plans.programFor(plan).first().days.first { it.id == "A" }.cardioToRun)
+    }
+
+    @Test fun ellipticalPastGoalLogsOnceAndFurtherTicksStayQuiet() = test {
+        prepareAuthoredCardioDay(time(CardioRole.WORK, 10), activity = CardioActivity.ELLIPTICAL)
+        val vm = readyVm()
+        vm.startCardio()
+        runCurrent()
+        tick(70_000)
+        assertEquals(1, diagnostics.events.count { it.kind == "cardio_start" })
+        assertEquals(1, diagnostics.events.count { it.kind == "cardio_goal_passed" })
+        val start = diagnostics.events.single { it.kind == "cardio_start" }
+        assertEquals(true, start.fields["open_ended"])
+        assertEquals(false, start.fields["charging"])
+        val count = diagnostics.events.size
+        repeat(60) { tick(1_000) }
+        assertEquals(count, diagnostics.events.size)
+        vm.stopCardio(requireNotNull(vm.uiState.value.cardio?.run).action())
+        runCurrent()
+        assertEquals(1, diagnostics.events.count { it.kind == "cardio_stop" })
+    }
+
+    @Test fun workAndCooldownLogEachSetBoundaryOnce() = test {
+        prepareAuthoredCardioDay(time(CardioRole.WORK, 10), time(CardioRole.COOLDOWN, 10))
+        val vm = readyVm()
+        vm.startCardio()
+        runCurrent()
+        repeat(9) { tick(1_000) }
+        assertEquals(listOf(0), diagnostics.events.filter { it.kind == "cardio_set" }.map { it.fields["index"] })
+        tick(1_000)
+        val sets = diagnostics.events.filter { it.kind == "cardio_set" }
+        assertEquals(listOf(0, 1), sets.map { it.fields["index"] })
+        assertEquals(listOf(CardioRole.WORK, CardioRole.COOLDOWN), sets.map { it.fields["role"] })
+        repeat(5) { tick(1_000) }
+        assertEquals(sets, diagnostics.events.filter { it.kind == "cardio_set" })
     }
 
     private suspend fun prepareSprint(fullWindow: Boolean): Long {

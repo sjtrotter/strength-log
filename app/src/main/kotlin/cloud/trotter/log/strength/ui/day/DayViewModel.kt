@@ -1,6 +1,8 @@
 package cloud.trotter.log.strength.ui.day
 
 import cloud.trotter.log.strength.domain.progression.CardioEffort
+import cloud.trotter.log.strength.diag.DiagLog
+import cloud.trotter.log.strength.diag.ChargingState
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -172,6 +174,8 @@ class DayViewModel @Inject constructor(
     private val gps: GpsDistance = GpsDistance.None,
     private val sprintBeeper: SprintBeeper = object : SprintBeeper { override fun beep() = Unit },
     private val cardioRunStore: CardioRunStore = CardioRunStore.None,
+    private val diagLog: DiagLog = DiagLog.None,
+    private val charging: ChargingState = ChargingState { false },
 ) : ViewModel() {
 
     val nowMillis: () -> Long = clock::millis
@@ -232,6 +236,8 @@ class DayViewModel @Inject constructor(
     private val deferredCardioReceipt = savedState.getStateFlow<CardioRun?>(KEY_DEFERRED_CARDIO_RECEIPT, null)
     private var cardioDraftSaveInFlight = false
     private var cardioAlertAnchor: String? = null
+    private var goalPassed: Pair<String, Int>? = null
+    private var diagnosticAlarmArmed = false
     private var cardioSaveInFlight = false
     // Not saved: process restoration gets a fresh automatic retry.
     private var lastCardioValidationContext: DayContext? = null
@@ -564,6 +570,20 @@ class DayViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
+            cardioRun.map { run ->
+                run?.let { Triple(it.position, it.block.sets.getOrNull(it.position)?.role, it.running) to it.complete }
+            }.distinctUntilChanged().collect { value ->
+                value?.let { (set, _) ->
+                    diagLog.log("cardio_set", "index" to set.first, "role" to set.second, "running" to set.third)
+                }
+            }
+        }
+        viewModelScope.launch {
+            openSheet.map { it?.kind }.distinctUntilChanged().collect {
+                diagLog.log("sheet", "open" to (it?.name ?: "none"))
+            }
+        }
+        viewModelScope.launch {
             workoutStart.navigation.collect { target ->
                 if (target.planId != dayState.value.planId || target.dayId != currentDay()) selectDay(target)
             }
@@ -857,15 +877,23 @@ class DayViewModel @Inject constructor(
         val existing = cardioRun.value
         if (existing != null) {
             if (!existing.running && !existing.complete && existing.dayId == currentDay()) {
-                saveCardioRun(existing.start(cardioClock).also(::beginCardioGps))
+                saveCardioRun(existing.start(cardioClock).also(::beginCardioGps).also(::logCardioStart))
             }
             return
         }
         mutate {
             if (cardioRun.value != null || setTimerBusy) return@mutate
             val run = newCardioRun() ?: return@mutate
-            if (!setTimerBusy) saveCardioRun(run.start(cardioClock).also(::beginCardioGps))
+            if (!setTimerBusy) saveCardioRun(run.start(cardioClock).also(::beginCardioGps).also(::logCardioStart))
         }
+    }
+
+    private fun logCardioStart(run: CardioRun) {
+        val block = run.block
+        diagLog.log("cardio_start", "activity" to block.activity, "sets" to block.sets.size,
+            "open_ended" to block.openEnded,
+            "planned_s" to (block.sets.getOrNull(run.position)?.end as? Measure.Time)?.seconds,
+            "gps" to (block.activity.usesGps && gpsEnabled.value), "charging" to runCatching { charging.charging() }.getOrDefault(false))
     }
 
     private suspend fun newCardioRun(): CardioRun? {
@@ -1032,7 +1060,8 @@ class DayViewModel @Inject constructor(
     fun stopCardio(action: CardioSetAction) {
         val run = reconcileCardio(waitForFix = false) ?: return
         if (!run.matches(action) || !run.running || run.complete) return
-        cardioAlarm.cancel()
+        diagLog.log("cardio_stop", "reason" to "stop")
+        cardioAlarm.cancel().also { logCardioAlarm(false) }
         cardioAlertAnchor = null
         val finished = if (run.block.openEnded) {
             val metres = runDistanceFor(run)?.metres()
@@ -1176,6 +1205,7 @@ class DayViewModel @Inject constructor(
     }
 
     private fun endCardioRun(run: CardioRun) {
+        diagLog.log("cardio_stop", "reason" to "end")
         var ended = stepCardio(run) { exec, meter -> exec.reconcile(cardioClock.clocks(), meter, waitForFix = false) }
         if (ended.running) {
             val active = ended
@@ -1189,7 +1219,7 @@ class DayViewModel @Inject constructor(
         if (run.block.openEnded) clearDistanceInputs(run.runId)
         savedState[KEY_CARDIO_RUN_DISTANCE] = null
         while (!ended.complete) ended = ended.finish(CardioSetStatus.SKIPPED, 0, cardioClock)
-        cardioAlarm.cancel()
+        cardioAlarm.cancel().also { logCardioAlarm(false) }
         cardioAlertAnchor = null
         saveCardioRun(ended)
         maybeLogCardio()
@@ -1250,6 +1280,7 @@ class DayViewModel @Inject constructor(
     fun requestCardioDistance(action: CardioSetAction) {
         val run = distanceRun(action) ?: return
         if (run.dayId != currentDay() || run.planId != uiState.value.planId) return
+        diagLog.log("cardio_distance", "event" to "ask")
         saveDistanceRun(run.copy(drafts = run.drafts.map {
             if (it.position == action.setIndex) it.copy(requested = false, dismissed = false, saved = false) else it
         }))
@@ -1264,6 +1295,7 @@ class DayViewModel @Inject constructor(
                 entry.drafts.any { !it.saved && !it.requested && !it.dismissed }
         } ?: return
         val draft = run.drafts.first { !it.saved && !it.requested && !it.dismissed }
+        diagLog.log("cardio_distance", "event" to "open")
         saveDistanceRun(run.copy(drafts = run.drafts.map {
             if (it.position == draft.position) it.copy(requested = true) else it
         }))
@@ -1319,6 +1351,7 @@ class DayViewModel @Inject constructor(
                 drafts = run.drafts.map { if (it.position == position) it.copy(saved = true, amended = false) else it },
                 saveFailed = false,
             )
+            diagLog.log("cardio_distance", "event" to "save")
             // Persist the intent before amending; a restored draft can retry the same set.
             saveDistanceRun(next)
             savedState[KEY_OPEN_SHEET] = null
@@ -1344,7 +1377,7 @@ class DayViewModel @Inject constructor(
         if (after != before) {
             saveCardioRun(after)
             if (cardioAlertAnchor == cardioAlarmIdentity(before)) {
-                cardioAlarm.cancel()
+                cardioAlarm.cancel().also { logCardioAlarm(false) }
                 cardioAlarm.buzz()
             }
             cardioAlertAnchor = null
@@ -1448,7 +1481,10 @@ class DayViewModel @Inject constructor(
                     savedState[KEY_PAST_CARDIO_DAY] = null
                     savedState[KEY_PAST_CARDIO_EFFORT] = null
                     _pastCardioSaveFailed.value = false
-                    viewModelScope.launch { sessionPublisher.publishCardio(id) }
+                    viewModelScope.launch {
+                        val result = sessionPublisher.publishCardio(id)
+                        diagLog.log("hc_publish", "published" to result)
+                    }
                 }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
@@ -1510,15 +1546,24 @@ class DayViewModel @Inject constructor(
                     val strengthOpen = repo.openRunFlow.first()?.let {
                         it.planId == current.planId && it.dayId == current.dayId && !it.draft
                     } == true
-                    val id = current.sessionId ?: repo.logCardioSession(CardioSessionEntity(
-                        dayId = current.dayId, mode = summary.mode.name,
-                        hard = summary.hard,
-                        label = summary.label, startedAt = requireNotNull(current.startedAt),
-                        completedAt = requireNotNull(current.completedAt),
-                        seconds = summary.seconds,
-                        stepsCompleted = summary.stepsCompleted,
-                        planId = current.planId, planName = current.planName, activity = activity.name,
-                    ), current.resultSets(gpsSetsFor(current), sprintTimesFor(current)), finishDay = current.finishesDay, route = route)
+                    val id = current.sessionId ?: try {
+                        val committedId = repo.logCardioSession(CardioSessionEntity(
+                            dayId = current.dayId, mode = summary.mode.name,
+                            hard = summary.hard,
+                            label = summary.label, startedAt = requireNotNull(current.startedAt),
+                            completedAt = requireNotNull(current.completedAt),
+                            seconds = summary.seconds,
+                            stepsCompleted = summary.stepsCompleted,
+                            planId = current.planId, planName = current.planName, activity = activity.name,
+                        ), current.resultSets(gpsSetsFor(current), sprintTimesFor(current)), finishDay = current.finishesDay, route = route)
+                        diagLog.log("cardio_commit", "outcome" to "ok")
+                        committedId
+                    } catch (error: Exception) {
+                        if (error !is kotlinx.coroutines.CancellationException) {
+                            diagLog.log("cardio_commit", "outcome" to "failed", "class" to error.javaClass.name)
+                        }
+                        throw error
+                    }
                     val nextDayId = plans.plansFlow.first().firstOrNull { it.id == current.planId }?.suggestedDayId
                     val program = plans.programFor(current.planId).first()
                     val nextDay = program.days.firstOrNull { it.id == nextDayId }
@@ -1536,7 +1581,10 @@ class DayViewModel @Inject constructor(
                         )
                     }
                     clearCardioExecution(keepDistanceSheet = true, keepRecordState = true)
-                    viewModelScope.launch { sessionPublisher.publishCardio(id) }
+                    viewModelScope.launch {
+                        val result = sessionPublisher.publishCardio(id)
+                        diagLog.log("hc_publish", "published" to result)
+                    }
                     if (logged.drafts.isEmpty()) finishCardioReceipt(logged)
                 }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -1840,7 +1888,7 @@ class DayViewModel @Inject constructor(
         cardioRun.value?.takeIf { it.block.activity.usesGps }?.let { gps.end(it.runId) }
         coolDownGps()
         if (timedRepEvent.value?.awaitingCount == false || holdEvent.value?.running == true ||
-            cardioRun.value?.running == true) cardioAlarm.cancel()
+            cardioRun.value?.running == true) cardioAlarm.cancel().also { logCardioAlarm(false) }
         super.onCleared()
     }
 
@@ -2924,7 +2972,7 @@ class DayViewModel @Inject constructor(
 
     private fun finishTimedRep(event: TimedRepEvent, buzz: Boolean) {
         if (timedRepEvent.value != event || event.awaitingCount) return
-        cardioAlarm.cancel()
+        cardioAlarm.cancel().also { logCardioAlarm(false) }
         timedRepAlertAnchor = null
         // Save the transition before feedback; re-collection and restore cannot replay it.
         savedState[KEY_TIMED_REP_EVENT] = event.copy(awaitingCount = true)
@@ -2932,7 +2980,7 @@ class DayViewModel @Inject constructor(
     }
 
     private fun clearTimedRep() {
-        if (timedRepEvent.value?.awaitingCount == false) cardioAlarm.cancel()
+        if (timedRepEvent.value?.awaitingCount == false) cardioAlarm.cancel().also { logCardioAlarm(false) }
         timedRepAlertAnchor = null
         savedState[KEY_TIMED_REP_EVENT] = null
         if (openSheet.value?.kind == OpenSheet.Kind.TIMED_REP_COUNT) savedState[KEY_OPEN_SHEET] = null
@@ -2995,7 +3043,7 @@ class DayViewModel @Inject constructor(
             // Past target: the target owes one buzz, from the ticker or the alarm, whichever comes first.
             if (holdAlertAnchor == event.wallStart) {
                 holdAlertAnchor = null
-                cardioAlarm.cancel()
+                cardioAlarm.cancel().also { logCardioAlarm(false) }
                 cardioAlarm.buzz()
             }
         } else if (cardioScreenLive) {
@@ -3023,7 +3071,7 @@ class DayViewModel @Inject constructor(
 
     private fun endHoldSide(event: HoldEvent, seconds: Int, buzz: Boolean) {
         if (holdEvent.value != event || !event.running) return
-        cardioAlarm.cancel()
+        cardioAlarm.cancel().also { logCardioAlarm(false) }
         holdAlertAnchor = null
         val ended = event.copy(running = false, heldSeconds = event.heldSeconds + seconds,
             endedAtMillis = event.wallStart + seconds * 1_000L)
@@ -3051,7 +3099,7 @@ class DayViewModel @Inject constructor(
     }
 
     private fun clearHold() {
-        if (holdEvent.value?.running == true) cardioAlarm.cancel()
+        if (holdEvent.value?.running == true) cardioAlarm.cancel().also { logCardioAlarm(false) }
         holdAlertAnchor = null
         savedState.remove<Boolean>(KEY_HOLD_PAST_TARGET)
         savedState[KEY_HOLD] = null
@@ -3076,6 +3124,7 @@ class DayViewModel @Inject constructor(
             ArrayList(readingInputs.value.filterNot { it.runId == run.runId } + stored.readingInputs)
         stored.runDistance?.let { savedState[KEY_CARDIO_RUN_DISTANCE] = it }
         savedState[KEY_CARDIO_RUN] = run
+        diagLog.log("cardio_restore")
         if (cardioScreenLive && run.running && run.block.activity.usesGps && gpsEnabled.value && gps.meter(run.runId) == null) {
             beginCardioGps(run)
         }
@@ -3186,6 +3235,11 @@ class DayViewModel @Inject constructor(
         if (run.dayId != state.viewDayId || base == null) return base
         val end = run.block.sets.getOrNull(run.position)?.end as? Measure.Time
         val elapsed = cardioElapsedSeconds(run)
+        val goalKey = run.runId to run.position
+        if (run.running && run.block.openEnded && end != null && elapsed > end.seconds && goalPassed != goalKey) {
+            goalPassed = goalKey
+            diagLog.log("cardio_goal_passed", "index" to run.position, "planned_s" to end.seconds)
+        }
         // This state builder must stay on Main: timer validation writes SavedStateHandle and can schedule the beep.
         val timer = readSprintTimer(run)
         if (timer != null && sprintBeepJob == null && timer.beepElapsedMillis > cardioClock.elapsedRealtimeMillis()) {
@@ -3216,6 +3270,12 @@ class DayViewModel @Inject constructor(
     private fun isPocketed(run: CardioRun): Boolean =
         !cardioScreenLive && gps.state.value == GpsState.Tracking(run.runId)
 
+    private fun logCardioAlarm(armed: Boolean) {
+        if (diagnosticAlarmArmed == armed) return
+        diagnosticAlarmArmed = armed
+        diagLog.log("cardio_alarm", "armed" to armed)
+    }
+
     private fun armCardioBoundary(run: CardioRun) {
         if (!setTimerBusy) {
             val end = run.block.sets.getOrNull(run.position)?.end as? Measure.Time
@@ -3226,17 +3286,19 @@ class DayViewModel @Inject constructor(
                 if (remaining > 0) {
                     cardioAlertAnchor = identity
                     cardioAlarm.arm(cardioClock.elapsedRealtimeMillis() + remaining, identity) { onCardioBoundary(identity) }
+                    logCardioAlarm(true)
                 } else if (isPocketed(run)) {
                     cardioAlertAnchor = null
                     val deadline = requireNotNull(run.anchorElapsedMillis(cardioClock)) + end.seconds * 1000L + DistanceTrack.FRESH_MILLIS
                     cardioAlarm.armQuiet(deadline, "$identity:settle") { onCardioBoundary(identity) }
+                    logCardioAlarm(true)
                 } else {
                     cardioAlertAnchor = null
-                    cardioAlarm.cancel()
+                    cardioAlarm.cancel().also { logCardioAlarm(false) }
                 }
             } else {
                 cardioAlertAnchor = null
-                cardioAlarm.cancel()
+                cardioAlarm.cancel().also { logCardioAlarm(false) }
             }
         }
     }
@@ -3245,6 +3307,7 @@ class DayViewModel @Inject constructor(
         val run = cardioRun.value ?: return
         if (cardioAlarmIdentity(run) != identity) return
         cardioAlertAnchor = null
+        logCardioAlarm(false)
         reconcileCardio()
         cardioTick.value++
         if (!cardioScreenLive) afterPocketStep(run)
@@ -3257,6 +3320,7 @@ class DayViewModel @Inject constructor(
     }
 
     private fun clearCardioExecution(keepDistanceSheet: Boolean = false, keepRecordState: Boolean = false) {
+        if (cardioRun.value != null) diagLog.log("cardio_clear")
         cardioRun.value?.let { cardioRunStore.delete(it.planId, it.dayId) }
         cardioRun.value?.takeIf { it.block.activity.usesGps }?.let {
             gps.end(it.runId)
@@ -3268,7 +3332,7 @@ class DayViewModel @Inject constructor(
             clearGpsStamps(it.runId)
         }
         if (!keepRecordState) cardioRun.value?.let(::clearCardioRecordState)
-        cardioAlarm.cancel()
+        cardioAlarm.cancel().also { logCardioAlarm(false) }
         cardioAlertAnchor = null
         clearSprintTimer()
         savedState[KEY_SPRINT_TIMES] = ArrayList(sprintTimes.value.filterNot { it.runId == cardioRun.value?.runId })

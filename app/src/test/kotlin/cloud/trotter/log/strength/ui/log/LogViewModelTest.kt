@@ -165,7 +165,7 @@ class LogViewModelTest {
         /** Session completion doesn't happen on the Log screen. */
         override suspend fun publish(sessionId: Long) { published += sessionId }
         override suspend fun delete(sessionId: Long) { deleted += sessionId }
-        override suspend fun publishCardio(cardioSessionId: Long) { cardioPublished += cardioSessionId }
+        override suspend fun publishCardio(cardioSessionId: Long): Boolean { cardioPublished += cardioSessionId; return cardioSucceeds }
         override suspend fun replaceCardio(cardioSessionId: Long) { cardioReplaced += cardioSessionId }
 
         override suspend fun publishAll(sessionIds: List<Long>): Boolean {
@@ -796,11 +796,12 @@ class LogViewModelTest {
         val resume = CompletableDeferred<Unit>()
         val publications = mutableListOf<Long>()
         val publisher = object : SessionPublisher by SessionPublisher.NoOp {
-            override suspend fun publishCardio(cardioSessionId: Long) {
+            override suspend fun publishCardio(cardioSessionId: Long): Boolean {
                 publications += cardioSessionId
                 resume.await()
+                return true
             }
-            override suspend fun replaceCardio(cardioSessionId: Long) = publishCardio(cardioSessionId)
+            override suspend fun replaceCardio(cardioSessionId: Long) { publishCardio(cardioSessionId) }
         }
         val handle = SavedStateHandle()
         val vm = newViewModel(handle, publisher = publisher)

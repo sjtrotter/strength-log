@@ -1,5 +1,6 @@
 package cloud.trotter.log.strength.run
 
+import cloud.trotter.log.strength.diag.DiagLog
 import android.Manifest
 import android.app.Service
 import android.content.Context
@@ -42,6 +43,7 @@ class ServiceTrackingForeground @Inject constructor(@ApplicationContext private 
 @OptIn(FlowPreview::class)
 @AndroidEntryPoint
 class RunTrackingService : Service() {
+    @Inject lateinit var diagLog: DiagLog
     @Inject lateinit var tracker: RunTracker
     @Inject lateinit var notification: RunNotification
     @Inject lateinit var settings: SettingsStore
@@ -49,6 +51,7 @@ class RunTrackingService : Service() {
     private var updates: Job? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        diagLog.log("run_service", "event" to "start")
         val initial = tracker.notice.value
         try {
             ServiceCompat.startForeground(this, RunNotification.ID, notification.build(initial, setting = null),
@@ -82,11 +85,13 @@ class RunTrackingService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onTaskRemoved(rootIntent: Intent?) {
+        diagLog.log("run_service", "event" to "task_removed")
         tracker.endAll()
         stopSelf()
     }
 
     override fun onDestroy() {
+        diagLog.log("run_service", "event" to "stop")
         scope.cancel()
         super.onDestroy()
     }

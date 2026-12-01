@@ -57,9 +57,8 @@ class HealthConnectPublisher(
         withExerciseClient { client, granted -> deleteRecords(client, sessionId, granted) }
     }
 
-    override suspend fun publishCardio(cardioSessionId: Long) {
+    override suspend fun publishCardio(cardioSessionId: Long): Boolean =
         publishAllCardio(listOf(cardioSessionId))
-    }
 
     override suspend fun replaceCardio(cardioSessionId: Long) {
         cardioPublicationMutex.withLock {

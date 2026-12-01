@@ -10,6 +10,7 @@ import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.MaterialTheme
+import cloud.trotter.log.strength.diag.cardioDistanceFocus
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -217,6 +218,7 @@ internal fun CardioDistanceSheet(
                 field = stringResource(R.string.sheet_distance_field),
                 partnerName = null,
                 modifier = Modifier.fillMaxWidth(),
+                inputModifier = Modifier.cardioDistanceFocus(),
                 minimum = 0.0,
                 maximum = unit.fromMetres(200_000),
                 decimal = unit != DistanceUnit.M,
@@ -250,6 +252,7 @@ internal fun CardioDistanceSheet(
                     field = label,
                     partnerName = null,
                     modifier = Modifier.fillMaxWidth(),
+                    inputModifier = Modifier.cardioDistanceFocus(),
                     minimum = 0.0,
                     maximum = if (distance) unit.wholeHundredthsFromMetres(requireNotNull(awaiting.metres)) /
                         stepHundredths * stepHundredths / 100.0

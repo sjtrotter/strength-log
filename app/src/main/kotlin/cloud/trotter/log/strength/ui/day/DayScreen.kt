@@ -64,6 +64,7 @@ import cloud.trotter.log.strength.ui.day.receipt.WorkoutReceipt
 import cloud.trotter.log.strength.ui.day.receipt.ReceiptSetCounts
 import cloud.trotter.log.strength.ui.theme.LocalAppPalette
 import cloud.trotter.log.strength.ui.theme.dayAccent
+import cloud.trotter.log.strength.diag.LocalDiagLog
 import kotlinx.coroutines.launch
 
 /** Hosts the receipt or the workout with its sheets and confirmations. */
@@ -105,6 +106,14 @@ fun DayScreen(
     gpsNotice: cloud.trotter.log.strength.run.GpsNotice? = null,
     sprintTimeDraft: SprintTimeDraft? = null,
 ) {
+    val diagLog = LocalDiagLog.current
+    val presentation = when {
+        receipt != null -> "receipt"
+        finish?.failed == true -> "failure"
+        finish != null -> "finishing"
+        else -> "set"
+    }
+    LaunchedEffect(presentation) { diagLog.log("presentation", "is" to presentation) }
     // A receipt replaces the workout, including its back handler and auto-sheet
     // effects. No workout nodes or sheet requests survive underneath it.
     if (receipt != null) {
@@ -211,9 +220,14 @@ fun DayScreen(
         }
     }
     // This view holds the setting's timer leg; MainActivity's window holds the workout leg.
-    DisposableEffect(state.executionKeepsScreenOn) {
-        view.keepScreenOn = state.executionKeepsScreenOn
-        onDispose { view.keepScreenOn = false }
+    val keepScreenOn = state.executionKeepsScreenOn
+    DisposableEffect(keepScreenOn) {
+        if (view.keepScreenOn != keepScreenOn) diagLog.log("keep_screen_on", "view" to keepScreenOn)
+        view.keepScreenOn = keepScreenOn
+        onDispose {
+            view.keepScreenOn = false
+            if (keepScreenOn) diagLog.log("keep_screen_on", "view" to false)
+        }
     }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {

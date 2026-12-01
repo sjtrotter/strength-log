@@ -1,5 +1,10 @@
 package cloud.trotter.log.strength
 
+import android.content.Intent
+import android.os.SystemClock
+import cloud.trotter.log.strength.diag.DiagLog
+import cloud.trotter.log.strength.diag.LocalDiagLog
+import cloud.trotter.log.strength.diag.startActivity
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -32,6 +37,11 @@ import kotlinx.coroutines.launch
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
+    @Inject lateinit var diagLog: DiagLog
+    private var lastTouch: Long? = null
+    private var touchCount = 0
+    private var lastWindowKeepOn: Boolean? = null
+
     @Inject
     lateinit var settings: SettingsStore
 
@@ -43,6 +53,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
+        diagLog.log("lifecycle", "event" to "create", "restored" to (savedInstanceState != null))
         enableEdgeToEdge()
         setContent {
             val themePreference by settings.themePreferenceFlow.collectAsStateWithLifecycle(
@@ -50,7 +61,7 @@ class MainActivity : ComponentActivity() {
             )
             val distanceUnit by settings.distanceUnitFlow.collectAsStateWithLifecycle(initialValue = DistanceUnit.MI)
             AppTheme(preference = themePreference) {
-                CompositionLocalProvider(LocalDistanceUnit provides distanceUnit) { AppNavHost() }
+                CompositionLocalProvider(LocalDistanceUnit provides distanceUnit, LocalDiagLog provides diagLog) { AppNavHost() }
             }
         }
 
@@ -59,6 +70,10 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 keepScreenOnWindowFlow(settings.keepScreenOnFlow, tracker.openRunFlow).collect { on ->
+                    if (lastWindowKeepOn != on) {
+                        lastWindowKeepOn = on
+                        diagLog.log("keep_screen_on", "window" to on)
+                    }
                     if (on) {
                         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                     } else {
@@ -70,6 +85,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        diagLog.log("lifecycle", "event" to "stop", "changing_config" to isChangingConfigurations)
         super.onStop()
         if (!isChangingConfigurations) {
             lifecycleScope.launch {
@@ -80,12 +96,71 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        diagLog.log("lifecycle", "event" to "start")
         lifecycleScope.launch {
             phoneRest.locked {
                 val rest = current()
                 phoneRestRuntime.setForeground(true, rest)
                 rest?.let(phoneRestRuntime::arm)
             }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        diagLog.log("lifecycle", "event" to "resume")
+    }
+
+    override fun onPause() {
+        diagLog.log("lifecycle", "event" to "pause")
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        diagLog.log("lifecycle", "event" to "destroy", "changing_config" to isChangingConfigurations)
+        super.onDestroy()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        diagLog.log("window_focus", "has" to hasFocus)
+    }
+
+    @androidx.annotation.RequiresApi(29)
+    override fun onTopResumedActivityChanged(isTopResumedActivity: Boolean) {
+        super.onTopResumedActivityChanged(isTopResumedActivity)
+        diagLog.log("top_resumed", "is" to isTopResumedActivity)
+    }
+
+    override fun onUserLeaveHint() {
+        diagLog.log("user_leave")
+        super.onUserLeaveHint()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        diagLog.log("new_intent", "action" to intent.action)
+        super.onNewIntent(intent)
+    }
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        touchCount++
+        val now = SystemClock.elapsedRealtime()
+        if (lastTouch?.let { now - it >= 1000 } != false) {
+            diagLog.log("touch", "n" to touchCount)
+            touchCount = 0
+            lastTouch = now
+        }
+    }
+
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+    override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) {
+        diagLog.startActivity(intent, requestCode)
+        try {
+            super.startActivityForResult(intent, requestCode, options)
+        } catch (error: Throwable) {
+            diagLog.log("start_activity_failed", "class" to error.javaClass.name)
+            throw error
         }
     }
 }

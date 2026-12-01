@@ -51,4 +51,5 @@ data class SetupActions(
     val onEffortScaleChange: (EffortScale) -> Unit = {},
     val onWarmUpChange: (Boolean) -> Unit = {},
     val onCoolDownChange: (Boolean) -> Unit = {},
+    val onShareDiagnostics: () -> Unit = {},
 )

@@ -63,6 +63,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedIconButton
+import cloud.trotter.log.strength.diag.cardioDistanceFocus
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
@@ -596,7 +597,7 @@ private fun WorkoutCardio(state: DayUiState, actions: DayActions) {
                         value = cardio.runDistanceText, onValueChange = actions.onCardioRunDistanceChange,
                         label = { Text(stringResource(R.string.cardio_distance_label, entryUnit.symbol)) }, singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = if (entryUnit == DistanceUnit.M) KeyboardType.Number else KeyboardType.Decimal),
-                        modifier = Modifier.fillMaxWidth().testTag("workout-cardio-distance"),
+                        modifier = Modifier.fillMaxWidth().cardioDistanceFocus().testTag("workout-cardio-distance"),
                     )
                 } else {
                     WorkoutHeroText(formatCardioTime(if (run?.running == true) cardio.stepSecondsLeft else end.seconds))

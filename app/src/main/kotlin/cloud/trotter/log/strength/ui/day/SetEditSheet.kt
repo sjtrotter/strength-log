@@ -318,6 +318,7 @@ internal fun NumericSetField(
     onTextChange: ((String) -> Unit)? = null,
     enabled: Boolean = true,
     suffix: String? = null,
+    inputModifier: Modifier = Modifier,
 ) {
     val format: (Double) -> String = if (duration) { { ClockText.minutesSeconds(it.toInt()) } } else WeightStepper::format
     var text by rememberSaveable(identity) { mutableStateOf(format(value)) }
@@ -346,7 +347,7 @@ internal fun NumericSetField(
             singleLine = true,
             enabled = enabled,
             isError = isError,
-            modifier = fieldModifier.heightIn(min = 80.dp)
+            modifier = fieldModifier.then(inputModifier).heightIn(min = 80.dp)
                 .then(if (partnerName != null) Modifier.semantics { contentDescription = trackField } else Modifier),
             interactionSource = interactionSource,
             keyboardOptions = KeyboardOptions(

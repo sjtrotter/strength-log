@@ -1,5 +1,6 @@
 package cloud.trotter.log.strength.ui.setup
 
+import cloud.trotter.log.strength.diag.LocalDiagLog
 import android.Manifest
 import android.content.Intent
 import android.net.Uri
@@ -98,6 +99,7 @@ fun SetupScreen(
     actions: SetupActions,
     openRestTimer: Boolean = false,
 ) {
+    val diagLog = LocalDiagLog.current
     val context = LocalContext.current
     val activity = LocalActivity.current
     var blocked by rememberSaveable { mutableStateOf(false) }
@@ -147,7 +149,7 @@ fun SetupScreen(
     val rows = buildList {
         addAll(listOf("units", "distance", "effort_scale"))
         if (state.gpsAccess != LocationAccess.UNAVAILABLE) addAll(listOf("gps_distance", "save_route"))
-        addAll(listOf("theme", "keep_screen_on", "warm_up", "cool_down", "backup", "rest_timer", "custom_exercise", "licenses"))
+        addAll(listOf("theme", "keep_screen_on", "warm_up", "cool_down", "backup", "rest_timer", "custom_exercise", "licenses", "diagnostics"))
     }
     val listState = rememberLazyListState()
     LaunchedEffect(openRestTimer) {
@@ -215,7 +217,10 @@ fun SetupScreen(
                                     !on -> actions.onGpsDistanceChange(false)
                                     state.gpsAccess == LocationAccess.PRECISE || state.gpsAccess == LocationAccess.LOCATION_OFF -> actions.onGpsDistanceChange(true)
                                     blocked -> { wanted = true; openSettings() }
-                                    else -> permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                                    else -> {
+                                        diagLog.log("permission_request", "perms" to Manifest.permission.ACCESS_FINE_LOCATION, "perms" to Manifest.permission.ACCESS_COARSE_LOCATION)
+                                        permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                                    }
                                 }
                             },
                         )
@@ -280,6 +285,7 @@ fun SetupScreen(
                         "custom_exercise" -> SettingsLink(stringResource(R.string.settings_custom_exercise), actions.onCreateCustomExercise)
                         "backup" -> SettingsLink(stringResource(R.string.settings_backup), actions.onOpenBackup)
                         "licenses" -> SettingsLink(stringResource(R.string.settings_licenses), actions.onOpenLicenses)
+                        "diagnostics" -> SettingsLink(stringResource(R.string.settings_diagnostics), actions.onShareDiagnostics)
                     }
                 }
             }

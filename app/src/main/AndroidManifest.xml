@@ -103,10 +103,9 @@
         </activity-alias>
 
         <!--
-          Session share card provider (docs/briefs/session-share.md §3).
-          Unexported and grants read access only to the render it just wrote —
-          @xml/file_paths scopes the exposed tree to cache/shares/ alone, so
-          this can never serve any other file in the app's cache or storage.
+          Share provider for session cards and diagnostic exports.
+          Unexported; callers grant read access to a single export. @xml/file_paths
+          exposes only cache/shares/ and cache/diag-shares/, never the live log.
           No new permission: the share sheet itself is the boundary, and
           ACTION_SEND is how every other app already receives shared content.
         -->

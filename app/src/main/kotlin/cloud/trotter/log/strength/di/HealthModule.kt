@@ -1,5 +1,6 @@
 package cloud.trotter.log.strength.di
 
+import cloud.trotter.log.strength.diag.DiagLog
 import android.content.Context
 import dagger.Module
 import dagger.Provides
@@ -29,8 +30,10 @@ object HealthModule {
 
     @Provides
     @Singleton
-    fun healthConnectClientProvider(@ApplicationContext context: Context): HealthConnectClientProvider =
-        DefaultHealthConnectClientProvider(context)
+    fun healthConnectClientProvider(@ApplicationContext context: Context, diagLog: DiagLog = DiagLog.None): HealthConnectClientProvider =
+        DefaultHealthConnectClientProvider(context) { status, client ->
+            diagLog.log("hc_status", "sdk" to status, "client" to client)
+        }
 
     @Provides
     @Singleton

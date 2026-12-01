@@ -16,11 +16,18 @@ fun interface HealthConnectClientProvider {
 }
 
 /** The real provider: [HealthConnectClient] only when the SDK reports available. */
-class DefaultHealthConnectClientProvider(private val context: Context) : HealthConnectClientProvider {
-    override fun get(): HealthConnectClient? =
-        if (HealthConnectClient.getSdkStatus(context) == HealthConnectClient.SDK_AVAILABLE) {
-            HealthConnectClient.getOrCreate(context)
-        } else {
-            null
+class DefaultHealthConnectClientProvider(
+    private val context: Context,
+    private val onStatus: (Int, Boolean) -> Unit = { _, _ -> },
+) : HealthConnectClientProvider {
+    override fun get(): HealthConnectClient? {
+        val status = HealthConnectClient.getSdkStatus(context)
+        var client: HealthConnectClient? = null
+        try {
+            if (status == HealthConnectClient.SDK_AVAILABLE) client = HealthConnectClient.getOrCreate(context)
+            return client
+        } finally {
+            onStatus(status, client != null)
         }
+    }
 }

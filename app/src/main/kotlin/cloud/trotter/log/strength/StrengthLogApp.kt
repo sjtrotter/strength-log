@@ -1,6 +1,12 @@
 package cloud.trotter.log.strength
 
 import android.app.Application
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
+import android.os.Build
+import cloud.trotter.log.strength.diag.FileDiagLog
+import cloud.trotter.log.strength.diag.DiagCrashHandler
+import javax.inject.Inject
 import android.util.Log
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
@@ -22,6 +28,7 @@ import kotlinx.coroutines.launch
 /** Hilt's application root. The object graph is defined in [cloud.trotter.log.strength.di]. */
 @HiltAndroidApp
 class StrengthLogApp : Application() {
+    @Inject lateinit var diagLog: FileDiagLog
 
     /**
      * The wear-sync publisher observes state for the whole process lifetime (D6,
@@ -84,6 +91,12 @@ class StrengthLogApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        diagLog.log("app_start", "versionName" to BuildConfig.VERSION_NAME,
+            "versionCode" to BuildConfig.VERSION_CODE, "sdk" to Build.VERSION.SDK_INT)
+        val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
+        if (previousHandler !is DiagCrashHandler) {
+            Thread.setDefaultUncaughtExceptionHandler(DiagCrashHandler(diagLog, previousHandler))
+        }
         EntryPointAccessors.fromApplication(this, WearSyncEntryPoint::class.java)
             .wearSyncPublisher()
             .start()
@@ -94,6 +107,21 @@ class StrengthLogApp : Application() {
         val appScope = EntryPointAccessors
             .fromApplication(this, AppScopeEntryPoint::class.java)
             .appScope()
+
+        if (Build.VERSION.SDK_INT >= 30) appScope.launch {
+            runCatching {
+                val exit = getSystemService(ActivityManager::class.java)
+                    .getHistoricalProcessExitReasons(packageName, 0, 1).firstOrNull()
+                if (exit == null) diagLog.log("last_exit none")
+                else {
+                    val reason = ApplicationExitInfo::class.java.fields.firstOrNull {
+                        it.name.startsWith("REASON_") && it.getInt(null) == exit.reason
+                    }?.name ?: "REASON_UNKNOWN"
+                    diagLog.log("last_exit", "reason" to reason, "status" to exit.status,
+                        "importance" to exit.importance, "at" to exit.timestamp)
+                }
+            }
+        }
 
         val backupService = EntryPointAccessors
             .fromApplication(this, BackupEntryPoint::class.java)

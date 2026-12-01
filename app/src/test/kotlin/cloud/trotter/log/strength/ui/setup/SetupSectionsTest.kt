@@ -320,6 +320,17 @@ class SetupSectionsTest {
         composeTestRule.runOnIdle { assertEquals(true, chosen) }
     }
 
+    @Test fun diagnosticsRowFollowsLicensesAndForwardsTheShareAction() {
+        var shares = 0
+        composeTestRule.setContent { AppTheme {
+            SetupScreen(SetupUiState(), setupActions().copy(onShareDiagnostics = { shares++ }))
+        } }
+        composeTestRule.onNode(hasScrollAction()).performScrollToNode(hasText("Share diagnostic log"))
+        composeTestRule.onNodeWithText("Licenses").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Share diagnostic log").assertIsDisplayed().performClick()
+        composeTestRule.runOnIdle { assertEquals(1, shares) }
+    }
+
     private fun setupActions() = SetupActions(
         onUnitToggle = {},
         onRestTimerEnabledChange = {},

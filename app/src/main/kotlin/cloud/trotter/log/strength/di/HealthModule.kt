@@ -30,7 +30,7 @@ object HealthModule {
 
     @Provides
     @Singleton
-    fun healthConnectClientProvider(@ApplicationContext context: Context, diagLog: DiagLog = DiagLog.None): HealthConnectClientProvider =
+    fun healthConnectClientProvider(@ApplicationContext context: Context, diagLog: DiagLog): HealthConnectClientProvider =
         DefaultHealthConnectClientProvider(context) { status, client ->
             diagLog.log("hc_status", "sdk" to status, "client" to client)
         }

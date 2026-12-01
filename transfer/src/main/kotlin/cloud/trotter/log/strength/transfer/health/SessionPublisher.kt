@@ -45,10 +45,10 @@ interface SessionPublisher {
      */
     suspend fun publishAll(sessionIds: List<Long>): Boolean
 
-    suspend fun publishCardio(cardioSessionId: Long) = Unit
+    suspend fun publishCardio(cardioSessionId: Long): Boolean = false
 
     /** Replaces the exported record after a cardio history edit. */
-    suspend fun replaceCardio(cardioSessionId: Long) = publishCardio(cardioSessionId)
+    suspend fun replaceCardio(cardioSessionId: Long) { publishCardio(cardioSessionId) }
 
     suspend fun publishAllCardio(cardioSessionIds: List<Long>): Boolean = true
 
@@ -61,7 +61,7 @@ interface SessionPublisher {
 
         /** Nothing was published, so the caller must not record a backfill as done. */
         override suspend fun publishAll(sessionIds: List<Long>) = false
-        override suspend fun publishCardio(cardioSessionId: Long) = Unit
+        override suspend fun publishCardio(cardioSessionId: Long): Boolean = false
         override suspend fun publishAllCardio(cardioSessionIds: List<Long>) = false
     }
 }

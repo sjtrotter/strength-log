@@ -220,12 +220,13 @@ fun DayScreen(
         }
     }
     // This view holds the setting's timer leg; MainActivity's window holds the workout leg.
-    DisposableEffect(state.executionKeepsScreenOn) {
-        view.keepScreenOn = state.executionKeepsScreenOn
-        diagLog.log("keep_screen_on", "view" to state.executionKeepsScreenOn)
+    val keepScreenOn = state.executionKeepsScreenOn
+    DisposableEffect(keepScreenOn) {
+        if (view.keepScreenOn != keepScreenOn) diagLog.log("keep_screen_on", "view" to keepScreenOn)
+        view.keepScreenOn = keepScreenOn
         onDispose {
             view.keepScreenOn = false
-            diagLog.log("keep_screen_on", "view" to false)
+            if (keepScreenOn) diagLog.log("keep_screen_on", "view" to false)
         }
     }
     val lifecycleOwner = LocalLifecycleOwner.current

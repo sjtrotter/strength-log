@@ -52,7 +52,7 @@ class CardioDeltaApplierTest {
         var cardioPublishes = 0
         override suspend fun publish(sessionId: Long) = Unit
         override suspend fun publishAll(sessionIds: List<Long>) = true
-        override suspend fun publishCardio(sessionId: Long) { cardioPublishes++ }
+        override suspend fun publishCardio(cardioSessionId: Long): Boolean { cardioPublishes++; return true }
     }
 
     @Before fun setUp() {

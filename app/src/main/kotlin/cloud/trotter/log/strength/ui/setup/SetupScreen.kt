@@ -218,8 +218,9 @@ fun SetupScreen(
                                     state.gpsAccess == LocationAccess.PRECISE || state.gpsAccess == LocationAccess.LOCATION_OFF -> actions.onGpsDistanceChange(true)
                                     blocked -> { wanted = true; openSettings() }
                                     else -> {
-                                        diagLog.log("permission_request", "perms" to Manifest.permission.ACCESS_FINE_LOCATION, "perms" to Manifest.permission.ACCESS_COARSE_LOCATION)
-                                        permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                                        val permissions = arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+                                        diagLog.log("permission_request", "perms" to permissions.joinToString(","))
+                                        permission.launch(permissions)
                                     }
                                 }
                             },

@@ -43,7 +43,7 @@ class ServiceTrackingForeground @Inject constructor(@ApplicationContext private 
 @OptIn(FlowPreview::class)
 @AndroidEntryPoint
 class RunTrackingService : Service() {
-    @Inject var diagLog: DiagLog = DiagLog.None
+    @Inject lateinit var diagLog: DiagLog
     @Inject lateinit var tracker: RunTracker
     @Inject lateinit var notification: RunNotification
     @Inject lateinit var settings: SettingsStore

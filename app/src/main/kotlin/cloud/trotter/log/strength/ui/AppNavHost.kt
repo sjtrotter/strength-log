@@ -195,13 +195,9 @@ class StartDestinationViewModel @Inject constructor(settings: SettingsStore) : V
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 }
 
-/**
- * Hosts the app graph and its three top-level bar destinations; the workout
- * and every other destination hide the bar.
- */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun AppNavHost(startViewModel: StartDestinationViewModel = hiltViewModel()) {
+private fun ImeDiagnostics() {
     val diagLog = LocalDiagLog.current
     val imeVisible = WindowInsets.isImeVisible
     val latestIme = androidx.compose.runtime.rememberUpdatedState(imeVisible)
@@ -210,6 +206,16 @@ fun AppNavHost(startViewModel: StartDestinationViewModel = hiltViewModel()) {
             diagLog.log("ime", "visible" to it)
         }
     }
+}
+
+/**
+ * Hosts the app graph and its three top-level bar destinations; the workout
+ * and every other destination hide the bar.
+ */
+@Composable
+fun AppNavHost(startViewModel: StartDestinationViewModel = hiltViewModel()) {
+    val diagLog = LocalDiagLog.current
+    ImeDiagnostics()
     val destination by startViewModel.startDestination.collectAsStateWithLifecycle()
     val start = destination
     if (start == null) {
@@ -556,8 +562,9 @@ internal fun DayRoute(
     LaunchedEffect(askedRun, state.cardio?.gpsAsk) {
         if (state.cardio?.gpsAsk == true && !locationLaunched) {
             locationLaunched = true
-            diagLog.log("permission_request", "perms" to Manifest.permission.ACCESS_FINE_LOCATION, "perms" to Manifest.permission.ACCESS_COARSE_LOCATION)
-            locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+            val permissions = arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+            diagLog.log("permission_request", "perms" to permissions.joinToString(","))
+            locationPermission.launch(permissions)
         }
     }
     val notificationAsked by viewModel.notificationPermissionAsked.collectAsStateWithLifecycle()

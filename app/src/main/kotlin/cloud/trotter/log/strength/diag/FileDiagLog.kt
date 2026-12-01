@@ -130,11 +130,12 @@ class FileDiagLog @Inject constructor(
     private fun token(value: String): String = value.take(64).map { if (it.isWhitespace()) '_' else it }.joinToString("")
 
     private fun writeDrops() {
-        val count = dropped.getAndSet(0)
+        val count = dropped.get()
         if (count == 0L) return
         val text = line("dropped", listOf("n" to count))
         Log.i(TAG, text)
         append(text)
+        dropped.addAndGet(-count)
     }
 
     private fun append(line: String) {

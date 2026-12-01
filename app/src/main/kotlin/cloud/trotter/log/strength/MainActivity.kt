@@ -37,7 +37,7 @@ import kotlinx.coroutines.launch
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
-    @Inject var diagLog: DiagLog = DiagLog.None
+    @Inject lateinit var diagLog: DiagLog
     private var lastTouch: Long? = null
     private var touchCount = 0
     private var lastWindowKeepOn: Boolean? = null

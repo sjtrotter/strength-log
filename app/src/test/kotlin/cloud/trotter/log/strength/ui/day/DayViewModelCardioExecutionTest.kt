@@ -638,9 +638,13 @@ class DayViewModelCardioExecutionTest {
     private val alarm = FakeCardioAlarm()
     private val vms = mutableListOf<DayViewModel>()
     private val publishedCardio = mutableListOf<Long>()
+    private var publicationSucceeds = true
     private val diagnostics = RecordingDiagLog()
     private val publisher = object : SessionPublisher by SessionPublisher.NoOp {
-        override suspend fun publishCardio(cardioSessionId: Long) { publishedCardio += cardioSessionId }
+        override suspend fun publishCardio(cardioSessionId: Long): Boolean {
+            publishedCardio += cardioSessionId
+            return publicationSucceeds
+        }
     }
 
     @Before
@@ -1102,6 +1106,7 @@ class DayViewModelCardioExecutionTest {
 
     @Test
     fun aSteadyRunPastItsEndStoresItsTimeAtTheEnd() = test {
+        publicationSucceeds = false
         settings.setDistanceUnit(DistanceUnit.KM)
         prepareAuthoredCardioDay(time(CardioRole.WORK, 1500), activity = CardioActivity.ROAD_RUN)
         val vm = readyVm()
@@ -1117,6 +1122,7 @@ class DayViewModelCardioExecutionTest {
         assertEquals(5000, row.metres)
         assertEquals(1500, row.secondsAtEnd)
         assertNull(row.metresAtEnd)
+        assertEquals(false, diagnostics.events.single { it.kind == "hc_publish" }.fields["published"])
     }
 
     @Test

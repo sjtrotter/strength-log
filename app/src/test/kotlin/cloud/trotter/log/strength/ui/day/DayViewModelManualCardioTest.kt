@@ -12,6 +12,7 @@ import cloud.trotter.log.strength.data.db.StrengthDatabase
 import cloud.trotter.log.strength.data.db.dao.ProgramDao
 import cloud.trotter.log.strength.data.db.dao.SessionDao
 import cloud.trotter.log.strength.data.prefs.SettingsStore
+import cloud.trotter.log.strength.diag.RecordingDiagLog
 import cloud.trotter.log.strength.domain.model.CardioActivity
 import cloud.trotter.log.strength.domain.model.CardioBlock
 import cloud.trotter.log.strength.domain.model.CardioRole
@@ -77,11 +78,12 @@ class DayViewModelManualCardioTest {
     private lateinit var storeScope: CoroutineScope
     private val vms = mutableListOf<DayViewModel>()
     private val published = mutableListOf<Long>()
+    private val diagnostics = RecordingDiagLog()
     private var failReceiptRead = false
     private var beforeReceiptRead: (suspend () -> Unit)? = null
     private var beforeProgramRead: (suspend () -> Unit)? = null
     private val publisher = object : SessionPublisher by SessionPublisher.NoOp {
-        override suspend fun publishCardio(cardioSessionId: Long) { published += cardioSessionId }
+        override suspend fun publishCardio(cardioSessionId: Long): Boolean { published += cardioSessionId; return true }
     }
     private val block = CardioBlock(CardioActivity.ROAD_RUN,
         listOf(CardioSetSpec(CardioRole.WORK, Measure.Time(2700))))
@@ -128,7 +130,8 @@ class DayViewModelManualCardioTest {
     private fun TestScope.readyVm(handle: SavedStateHandle = SavedStateHandle()): DayViewModel {
         val vm = DayViewModel(repo, publisher, share, handle, FixedCardioClock(now), InertCardioAlarm,
             PhoneRestController(settings, NoOpRestRuntime), clock = Clock.fixed(Instant.ofEpochMilli(now), zone),
-            settings = settings, plans = repo.plans, catalog = repo.catalog, historyRepository = repo.history)
+            settings = settings, plans = repo.plans, catalog = repo.catalog, historyRepository = repo.history,
+            diagLog = diagnostics)
         vms += vm
         backgroundScope.launch { vm.uiState.collect {} }
         runCurrent()
@@ -228,6 +231,7 @@ class DayViewModelManualCardioTest {
         assertEquals("A", vm.uiState.value.viewDayId)
         assertEquals(session.id, vm.uiState.value.cardio?.loggedSessionId)
         assertEquals(listOf(session.id), published)
+        assertEquals(true, diagnostics.events.single { it.kind == "hc_publish" }.fields["published"])
         assertNull(vm.pastCardio.value)
         val item = LogScreenBuilder.cardioItem(session, listOf(result))
         assertEquals("40:12", item.cardioDuration)

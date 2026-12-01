@@ -2,6 +2,7 @@ package cloud.trotter.log.strength.ui.day
 
 import cloud.trotter.log.strength.domain.progression.CardioEffort
 import cloud.trotter.log.strength.diag.DiagLog
+import cloud.trotter.log.strength.diag.ChargingState
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -174,7 +175,7 @@ class DayViewModel @Inject constructor(
     private val sprintBeeper: SprintBeeper = object : SprintBeeper { override fun beep() = Unit },
     private val cardioRunStore: CardioRunStore = CardioRunStore.None,
     private val diagLog: DiagLog = DiagLog.None,
-    private val charging: () -> Boolean = { false },
+    private val charging: ChargingState = ChargingState { false },
 ) : ViewModel() {
 
     val nowMillis: () -> Long = clock::millis
@@ -892,7 +893,7 @@ class DayViewModel @Inject constructor(
         diagLog.log("cardio_start", "activity" to block.activity, "sets" to block.sets.size,
             "open_ended" to block.openEnded,
             "planned_s" to (block.sets.getOrNull(run.position)?.end as? Measure.Time)?.seconds,
-            "gps" to (block.activity.usesGps && gpsEnabled.value), "charging" to runCatching { charging() }.getOrDefault(false))
+            "gps" to (block.activity.usesGps && gpsEnabled.value), "charging" to runCatching { charging.charging() }.getOrDefault(false))
     }
 
     private suspend fun newCardioRun(): CardioRun? {
@@ -1482,7 +1483,7 @@ class DayViewModel @Inject constructor(
                     _pastCardioSaveFailed.value = false
                     viewModelScope.launch {
                         val result = sessionPublisher.publishCardio(id)
-                        diagLog.log("hc_publish", "outcome" to result.javaClass.simpleName)
+                        diagLog.log("hc_publish", "published" to result)
                     }
                 }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -1582,7 +1583,7 @@ class DayViewModel @Inject constructor(
                     clearCardioExecution(keepDistanceSheet = true, keepRecordState = true)
                     viewModelScope.launch {
                         val result = sessionPublisher.publishCardio(id)
-                        diagLog.log("hc_publish", "outcome" to result.javaClass.simpleName)
+                        diagLog.log("hc_publish", "published" to result)
                     }
                     if (logged.drafts.isEmpty()) finishCardioReceipt(logged)
                 }

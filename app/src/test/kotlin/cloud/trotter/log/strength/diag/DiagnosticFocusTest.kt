@@ -10,7 +10,7 @@ import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.requestFocus
 import cloud.trotter.log.strength.ui.day.NumericSetField
 import cloud.trotter.log.strength.ui.theme.AppTheme
 import org.junit.Assert.assertEquals
@@ -42,9 +42,9 @@ class DiagnosticFocusTest {
                 }
             }
         }
-        rule.onNodeWithText("Distance").performClick()
+        rule.onNodeWithText("Distance").requestFocus()
         rule.runOnIdle { value = 2.0 }
-        rule.onNodeWithText("Distance").performClick()
+        rule.onNodeWithText("Distance").requestFocus()
         rule.runOnIdle { assertEquals(listOf(true), log.events.map { it.fields["has"] }) }
         rule.runOnIdle { focusManager.clearFocus() }
         rule.runOnIdle {

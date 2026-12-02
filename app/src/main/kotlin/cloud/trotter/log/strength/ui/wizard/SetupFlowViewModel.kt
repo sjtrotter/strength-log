@@ -324,10 +324,11 @@ class SetupFlowViewModel @Inject constructor(
         finish.value = FinishProgress(inFlight = true)
         viewModelScope.launch {
             var reused = false
+            var alreadyComplete = false
             try {
                 backupService.withRestoreLock {
                     if (firstRun.value && settings.wizardCompleteFlow.first()) {
-                        reused = true
+                        alreadyComplete = true
                         return@withRestoreLock
                     }
                     val remembered = savedState.get<Long>(Keys.CREATED_PLAN_ID)
@@ -350,7 +351,7 @@ class SetupFlowViewModel @Inject constructor(
                     settings.setWizardComplete(true)
                 }
                 complete.value = true
-                diag.log("setup_finish", "reused" to reused, "outcome" to "ok")
+                diag.log("setup_finish", if (alreadyComplete) "already_complete" to true else "reused" to reused, "outcome" to "ok")
             } catch (e: RestoreInterruption) {
                 diag.error("setup.finish", e)
                 diag.log("setup_finish", "reused" to reused, "outcome" to e.javaClass.simpleName)

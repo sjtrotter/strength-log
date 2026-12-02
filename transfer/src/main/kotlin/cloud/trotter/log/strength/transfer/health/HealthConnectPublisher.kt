@@ -100,14 +100,15 @@ class HealthConnectPublisher(
     }
 
     override suspend fun publishAll(sessionIds: List<Long>): Boolean {
+        var published = 0
         return withExerciseClient { client, granted ->
             val withCalories = HealthConnectPermissions.WRITE_CALORIES in granted
             var allPublished = true
             for (sessionId in sessionIds) {
-                if (!publishSession(client, sessionId, withCalories)) allPublished = false
+                if (publishSession(client, sessionId, withCalories)) published++ else allPublished = false
             }
             allPublished
-        }.also { diag.log("hc_publish_all", "count" to sessionIds.size, "outcome" to it) }
+        }.also { diag.log("hc_publish_all", "published" to published, "failed" to (sessionIds.size - published), "outcome" to it) }
     }
 
     private suspend fun withExerciseClient(block: suspend (HealthConnectClient, Set<String>) -> Boolean): Boolean {
@@ -187,7 +188,6 @@ class HealthConnectPublisher(
             }
             client.insertRecords(records)
         }
-        diag.log("hc_write", "session" to sessionId, "outcome" to if (session != null && sets.any { it.done }) "written" else "empty")
         true
     } catch (t: Throwable) {
         // Degrade invisibly (A3): a workout the user already completed and

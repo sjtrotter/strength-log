@@ -501,6 +501,7 @@ class TrackerRepository(
                 }
             }
             swapInPlan(row.planId, row.dayId, row.id, newExerciseId, unit, catalog)
+            events.log("swap", "pe" to programExerciseId, "ex" to newExerciseId, "result" to true)
             true
         }
     }

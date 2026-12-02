@@ -37,9 +37,10 @@ class PhoneRestController @Inject constructor(
         }
 
         suspend fun skip(event: String = "skip") {
+            val wasRunning = current() != null
             settings.setPhoneRest(null)
             runtime.cancel()
-            diag.log("rest", "event" to event, "total_s" to 0, "source" to "phone")
+            if (wasRunning) diag.log("rest", "event" to event, "total_s" to 0, "source" to "phone")
         }
     }
 

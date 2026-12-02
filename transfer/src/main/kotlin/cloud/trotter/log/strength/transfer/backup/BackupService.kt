@@ -49,8 +49,7 @@ class BackupService(
         try {
             val document = repository.exportSnapshot().toDocument()
             val text = codec.encode(document)
-            diag.log("backup_export", "outcome" to "ok", "ms" to elapsed(started),
-                "bytes" to text.toByteArray(Charsets.UTF_8).size, *counts(document))
+            diag.log("backup_export", "outcome" to "ok", "ms" to elapsed(started), *counts(document))
             return text
         } catch (e: CancellationException) {
             throw e
@@ -68,18 +67,17 @@ class BackupService(
     /** Validates [text] and, only if fully valid, replaces all device state with it. */
     suspend fun import(text: String) {
         val started = System.nanoTime()
-        val bytes = text.toByteArray(Charsets.UTF_8).size
-        diag.log("backup_import", "outcome" to "start", "bytes" to bytes)
+        diag.log("backup_import", "outcome" to "start")
         var decoded: BackupDocument? = null
         try {
             val document = codec.decode(text)
             decoded = document
             restoreLock.withLock { repository.importSnapshot(document.toSnapshot(), journal) }
-            diag.log("backup_import", "outcome" to "ok", "ms" to elapsed(started), "bytes" to bytes, *counts(document))
+            diag.log("backup_import", "outcome" to "ok", "ms" to elapsed(started), *counts(document))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            diag.log("backup_import", "outcome" to "failed", "ms" to elapsed(started), "bytes" to bytes,
+            diag.log("backup_import", "outcome" to "failed", "ms" to elapsed(started),
                 "error" to e.javaClass.simpleName, "interruption" to (e as? RestoreInterruption)?.javaClass?.simpleName,
                 *(decoded?.let(::counts) ?: emptyArray()))
             throw e

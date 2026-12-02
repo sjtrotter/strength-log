@@ -287,7 +287,7 @@ class FeatureDiagnosticsTest {
         repo.startRun(planId, "A")
         recording.events.clear()
         db.openHelper.writableDatabase.execSQL(
-            "CREATE TRIGGER refuse_drop BEFORE UPDATE ON run_track WHEN NEW.slot = 'MAIN' AND NEW.dropped = 1 " +
+            "CREATE TRIGGER refuse_drop BEFORE UPDATE ON run_track WHEN NEW.slot = '${Slot.MAIN}' AND NEW.dropped = 1 " +
                 "BEGIN SELECT RAISE(ABORT, 'drop refused'); END",
         )
         try {

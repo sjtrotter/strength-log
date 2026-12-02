@@ -108,6 +108,9 @@ pinned spec numbers.
   SavedStateHandle key.
 - **The user can always get their data out**: versioned JSON full backup +
   CSV history export via the share sheet / SAF, plus Health Connect writes.
+- **Diagnostics.** A new user action logs one diag event at its shared choke
+  point, after the transaction commits, and a catch that ends an exception's
+  life calls `diag.error`. Never log names, notes, free text, paths or locations.
 
 ## Verification
 

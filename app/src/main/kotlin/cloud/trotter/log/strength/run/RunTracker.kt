@@ -1,5 +1,6 @@
 package cloud.trotter.log.strength.run
 
+import cloud.trotter.log.strength.domain.diag.DiagLog
 import android.Manifest
 import cloud.trotter.log.strength.di.RunDispatcher
 import cloud.trotter.log.strength.domain.cardio.DistanceTrack
@@ -101,6 +102,7 @@ class RunTracker @Inject constructor(
     private val foreground: TrackingForeground,
     private val clock: CardioClock,
     @RunDispatcher dispatcher: CoroutineDispatcher,
+    private val diag: DiagLog = DiagLog.None,
 ) : GpsDistance {
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val mutableState = MutableStateFlow<GpsState>(GpsState.Off)
@@ -237,7 +239,8 @@ class RunTracker @Inject constructor(
                     updateNotice()
                 }
                 foregroundRefused()
-            } catch (_: SecurityException) {
+            } catch (e: SecurityException) {
+                diag.error("run.location_updates", e)
                 foregroundRefused()
             }
         }

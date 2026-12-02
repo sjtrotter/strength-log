@@ -1,5 +1,6 @@
 package cloud.trotter.log.strength.ui.day
 
+import cloud.trotter.log.strength.domain.diag.DiagLog
 import android.content.Intent
 import androidx.lifecycle.SavedStateHandle
 import cloud.trotter.log.strength.data.CatalogRepository
@@ -74,6 +75,7 @@ internal class SessionFinisher(
     private val afterCommit: suspend (dayId: String, nextDayId: String?) -> Unit,
     private val executionActive: () -> Boolean,
     private val loggedCardio: suspend (planId: Long, dayId: String) -> CardioSessionEntity?,
+    private val diag: DiagLog = DiagLog.None,
 ) {
     val attempt = savedState.getStateFlow<FinishAttempt?>(KEY_FINISH, null)
     val receipt = savedState.getStateFlow<WorkoutReceipt?>(KEY_WORKOUT_RECEIPT, null)
@@ -95,7 +97,8 @@ internal class SessionFinisher(
                     if (planId == null) Program(emptyList()) else plans.programFor(planId).first())
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                diag.error("finish.receipt_progress", e)
                 ReceiptProgressState()
             }
         }
@@ -138,8 +141,10 @@ internal class SessionFinisher(
                 mutationLock.withLock { block() }
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                diag.error("finish.receipt", e)
                 attempt.value?.let { savedState[KEY_FINISH] = it.copy(failed = true) }
+                diag.log("receipt", "state" to "failed")
             }
         }
     }
@@ -218,6 +223,7 @@ internal class SessionFinisher(
             groups = groups, activity = activity, cardioRows = cardioRows,
         )
         savedState[KEY_FINISH] = null
+        diag.log("receipt", "state" to "ready", "session" to sessionId)
     }
 
     /** The standing bests, or null when they could not be read: the receipt then says records
@@ -226,7 +232,8 @@ internal class SessionFinisher(
         historyRepository.personalRecords(ids, excludingRunId = runId)
     } catch (cancelled: CancellationException) {
         throw cancelled
-    } catch (_: Exception) {
+    } catch (e: Exception) {
+        diag.error("finish.baseline", e)
         null
     }
 
@@ -234,7 +241,8 @@ internal class SessionFinisher(
         historyRepository.cardioBestsFor(activity, excludedDayId = dayId, excludedStartedAt = startedAt)
     } catch (cancelled: CancellationException) {
         throw cancelled
-    } catch (_: Exception) {
+    } catch (e: Exception) {
+        diag.error("finish.cardio_baseline", e)
         null
     }
 
@@ -258,7 +266,10 @@ internal class SessionFinisher(
             try {
                 mutationLock.withLock { repo.setCardioEffort(id, effort) }
             } catch (cancelled: CancellationException) { throw cancelled
-            } catch (_: Exception) { _mutation.value = ReceiptMutation.EffortFailed }
+            } catch (e: Exception) {
+                diag.error("finish.cardio_effort", e)
+                _mutation.value = ReceiptMutation.EffortFailed
+            }
         }
     }
 
@@ -275,7 +286,10 @@ internal class SessionFinisher(
                     }
                 }
             } catch (cancelled: CancellationException) { throw cancelled
-            } catch (_: Exception) { _mutation.value = ReceiptMutation.ReplanFailed }
+            } catch (e: Exception) {
+                diag.error("finish.accept_replan", e)
+                _mutation.value = ReceiptMutation.ReplanFailed
+            }
         }
     }
 
@@ -293,7 +307,8 @@ internal class SessionFinisher(
                     }
                 }
             } catch (cancelled: CancellationException) { throw cancelled
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                diag.error("finish.mutate_receipt", e)
                 _mutation.value = if (announceUndo) ReceiptMutation.Failed else ReceiptMutation.RoughDayFailed
             }
         }
@@ -328,7 +343,8 @@ internal class SessionFinisher(
                 _noteSave.value = NoteSave.Saved(clean)
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                diag.error("finish.save_note", e)
                 _noteSave.value = NoteSave.Failed(clean)
             }
         }
@@ -407,6 +423,7 @@ internal class SessionFinisher(
         savedState[KEY_RECEIPT_SET_COUNTS] = null
         savedState[KEY_WORKOUT_RECEIPT] = receipt
         savedState[KEY_RECEIPT_PROGRESS] = ReceiptProgress(null, receipt.sessionId, planId, receipt.dayId, emptyList())
+        diag.log("receipt", "state" to "ready", "cardio_session" to receipt.sessionId)
     }
 
     private suspend fun allPlansDone(completedAt: Long): Boolean = ReceiptBuilder.allPlansDone(

@@ -48,5 +48,6 @@ object HealthModule {
     fun healthConnectReader(
         @ApplicationContext context: Context,
         clientProvider: HealthConnectClientProvider,
-    ): HealthConnectReader = HealthConnectReader(clientProvider, ownPackageName = context.packageName)
+        diag: DiagLog,
+    ): HealthConnectReader = HealthConnectReader(clientProvider, ownPackageName = context.packageName, diag = diag)
 }

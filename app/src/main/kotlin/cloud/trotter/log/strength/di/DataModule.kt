@@ -1,5 +1,6 @@
 package cloud.trotter.log.strength.di
 
+import cloud.trotter.log.strength.domain.diag.DiagLog
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
@@ -73,7 +74,7 @@ object DataModule {
 
     @Provides
     @Singleton
-    fun cardioRunPrefs(@CardioRunData dataStore: DataStore<Preferences>): CardioRunPrefs = CardioRunPrefs(dataStore)
+    fun cardioRunPrefs(@CardioRunData dataStore: DataStore<Preferences>, diag: DiagLog): CardioRunPrefs = CardioRunPrefs(dataStore, diag)
 
     @Provides
     fun cardioRunStore(store: PrefsCardioRunStore): CardioRunStore = store
@@ -95,8 +96,8 @@ object DataModule {
 
     @Provides
     @Singleton
-    fun planRepository(db: StrengthDatabase, settings: SettingsStore, clock: Clock): PlanRepository =
-        PlanRepository(db, settings, clock)
+    fun planRepository(db: StrengthDatabase, settings: SettingsStore, clock: Clock, diag: DiagLog): PlanRepository =
+        PlanRepository(db, settings, clock, diag = diag)
 
     @Provides
     @Singleton
@@ -127,6 +128,7 @@ object DataModule {
         plans: PlanRepository,
         catalog: CatalogRepository,
         history: HistoryRepository,
+        diag: DiagLog,
     ): TrackerRepository =
         TrackerRepository(
             db = db,
@@ -138,5 +140,6 @@ object DataModule {
             plans = plans,
             catalog = catalog,
             history = history,
+            diag = diag,
         )
 }

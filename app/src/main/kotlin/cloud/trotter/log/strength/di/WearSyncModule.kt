@@ -83,7 +83,8 @@ object WearSyncModule {
         ackLog: CardioAckLog,
         publisher: SessionPublisher,
         history: HistoryRepository,
-    ): CardioDeltaApplier = CardioDeltaApplier(repo, ackLog, publisher, historyRepository = history)
+        diag: DiagLog,
+    ): CardioDeltaApplier = CardioDeltaApplier(repo, ackLog, publisher, historyRepository = history, diag = diag)
 
     /** One source, every glance surface: the widget observer reads this same
      *  instance (glance-surfaces.md §4.2). */

@@ -681,6 +681,7 @@ class DayViewModel @Inject constructor(
                 closeSheet()
             },
             executionActive = { executionActive },
+            diag = diagLog,
             loggedCardio = { planId, dayId ->
                 historyRepository.cardioSessionsFlow.first().loggedToday(planId, dayId, cardioClock.wallMillis(), repo.zone)
             },
@@ -1488,7 +1489,8 @@ class DayViewModel @Inject constructor(
                 }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                diagLog.error("day.save_past_cardio", e)
                 _pastCardioSaveFailed.value = true
             } finally {
                 _pastCardioSaving.value = false
@@ -1512,14 +1514,16 @@ class DayViewModel @Inject constructor(
                         }
                     } catch (cancelled: kotlinx.coroutines.CancellationException) {
                         throw cancelled
-                    } catch (_: Exception) {
+                    } catch (e: Exception) {
+                        diagLog.error("day.past_cardio_baseline", e)
                         null
                     }
                     finisher.showLoggedCardio(session, historyRepository.cardioSetsFor(id), Program.accentIndex(dayId), standing)
                     if (!executionActive) savedState[KEY_PAST_CARDIO_RECEIPT_ID] = null
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    diagLog.error("day.past_cardio_receipt", e)
                     // The session is committed; retry its receipt on return or process restoration.
                 }
             }
@@ -1589,7 +1593,8 @@ class DayViewModel @Inject constructor(
                 }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                diagLog.error("day.save_cardio", e)
                 cardioRun.value?.takeIf { it.runId == run.runId }?.let { saveCardioRun(it.copy(saveFailed = true)) }
             } finally {
                 cardioSaveInFlight = false
@@ -1632,7 +1637,8 @@ class DayViewModel @Inject constructor(
                 }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                diagLog.error("day.save_cardio_distance", e)
                 pendingCardioDistances.value.firstOrNull { it.runId == pending.runId }?.let {
                     saveDistanceRun(it.copy(saveFailed = true))
                 }
@@ -1675,7 +1681,8 @@ class DayViewModel @Inject constructor(
             standingBestsFor(run)
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            diagLog.error("day.cardio_baseline", e)
             null
         }
         val session = historyRepository.cardioSession(sessionId)
@@ -1915,7 +1922,7 @@ class DayViewModel @Inject constructor(
             }
             val performed = performedExercise(programSlot, track?.exerciseId, catalog.catalogFlow.first(), slot)
             val tapped = trackFor(day, programExerciseId, slot).getOrNull(index)
-            val result = repo.applyToRun(runId, planId, day, listOf(
+            val result = repo.applyToRun(runId, planId, day, source = "phone", edits = listOf(
                 TrackEdit(programExerciseId, slot, createsMissing = true) { rows ->
                     if (index !in rows.indices) null else SetEditor.edit(rows, index, SetEdit(weightLb = lb), unit, performed.entry?.equipment.orEmpty())
                 },
@@ -1940,7 +1947,7 @@ class DayViewModel @Inject constructor(
     ) {
         val tapped = trackFor(day, programExerciseId, slot).getOrNull(index)
         var edited: LoggedSet? = null
-        val result = repo.applyToRun(runId, planId, day, listOf(
+        val result = repo.applyToRun(runId, planId, day, source = "phone", edits = listOf(
             TrackEdit(programExerciseId, slot, createsMissing = true) { rows ->
                 if (index !in rows.indices) null else SetEditor.edit(rows, index, SetEdit(reps = newReps))
                     .also { edited = it[index] }
@@ -1958,7 +1965,7 @@ class DayViewModel @Inject constructor(
         val planId = state.planId ?: return
         mutate {
             var edited: LoggedSet? = null
-            val result = repo.applyToRun(runId, planId, day, listOf(
+            val result = repo.applyToRun(runId, planId, day, source = "phone", edits = listOf(
                 TrackEdit(programExerciseId, slot, createsMissing = true) { rows ->
                     if (index !in rows.indices) null else SetEditor.edit(rows, index, SetEdit(seconds = newSeconds))
                         .also { edited = it[index] }
@@ -1975,7 +1982,7 @@ class DayViewModel @Inject constructor(
         val runId = state.runId ?: return
         val planId = state.planId ?: return
         mutate {
-            val result = repo.applyToRun(runId, planId, day, listOf(
+            val result = repo.applyToRun(runId, planId, day, source = "phone", edits = listOf(
                 TrackEdit(programExerciseId, Slot.MAIN, createsMissing = true) { rows ->
                     val row = rows.getOrNull(index)
                     when {
@@ -2003,7 +2010,7 @@ class DayViewModel @Inject constructor(
             }
             val performed = performedExercise(programSlot, track?.exerciseId, catalog.catalogFlow.first(), Slot.MAIN)
             var edited: LoggedSet? = null
-            val result = repo.applyToRun(runId, planId, day, listOf(
+            val result = repo.applyToRun(runId, planId, day, source = "phone", edits = listOf(
                 TrackEdit(programExerciseId, Slot.MAIN, createsMissing = true) { rows ->
                     val sides = rows.getOrNull(index)?.sides
                     if (sides == null) null else {
@@ -2061,7 +2068,7 @@ class DayViewModel @Inject constructor(
         val planId = state.planId ?: return
         val runId = state.runId ?: return
         mutate {
-            val result = repo.applyToRun(runId, planId, day, listOf(
+            val result = repo.applyToRun(runId, planId, day, source = "phone", edits = listOf(
                 TrackEdit(programExerciseId, slot) { rows -> SetEditor.repsLeft(rows, index, rir) },
             ))
             reportOtherDay(result, planId, day)
@@ -2174,7 +2181,7 @@ class DayViewModel @Inject constructor(
                 val before = halves.map { half ->
                     runCatching { half.before.toDomain() }.getOrNull() ?: return@locked
                 }
-                val result = repo.applyToRun(runId, planId, day, halves.mapIndexed { index, half ->
+                val result = repo.applyToRun(runId, planId, day, source = "phone", edits = halves.mapIndexed { index, half ->
                     TrackEdit(half.programExerciseId, half.slot) { current ->
                         WorkoutUndo.revert(current, half, before[index])
                     }
@@ -2254,7 +2261,7 @@ class DayViewModel @Inject constructor(
                 settings.setWorkoutRecord(record.copy(review = ReviewTarget(programExerciseId, index, hold?.endedAtMillis ?: loggedAt)))
             }
         }
-        val result = repo.applyToRun(runId, planId, day, slots.map { slot ->
+        val result = repo.applyToRun(runId, planId, day, source = "phone", edits = slots.map { slot ->
             TrackEdit(programExerciseId, slot, createsMissing = true) { rows ->
                 val current = rows.getOrNull(index)
                 if (current == null || ((countEvent != null || actionLog || startOnTick) && current.done)) null else {
@@ -2397,7 +2404,7 @@ class DayViewModel @Inject constructor(
                     rows.takeIf { it.isNotEmpty() }?.let(SetEditor::addSet)
                 } else null,
             )
-            val result = repo.applyToRun(runId, planId, day, edits)
+            val result = repo.applyToRun(runId, planId, day, source = "phone", edits = edits)
             reportOtherDay(result, planId, day)
         }
     }
@@ -2415,7 +2422,7 @@ class DayViewModel @Inject constructor(
             var removedPartner: LoggedSet? = null
             val paired = isSuperset && trackFor(day, programExerciseId, Slot.SS).isNotEmpty()
             cancelSetTimersForSetListChange(day, programExerciseId)
-            val result = repo.applyToRun(runId, planId, day, listOfNotNull(
+            val result = repo.applyToRun(runId, planId, day, source = "phone", edits = listOfNotNull(
                 TrackEdit(programExerciseId, Slot.MAIN, createsMissing = true) { rows ->
                     if (rows.size <= 1 || index !in rows.indices) null else {
                         removedMain = rows[index]
@@ -2450,7 +2457,7 @@ class DayViewModel @Inject constructor(
             if (repo.dayTracksFlow(planId, day).first().runId != removed.runId) return@mutate
             val paired = removed.partner != null && trackFor(day, removed.programExerciseId, Slot.SS).isNotEmpty()
             cancelSetTimersForSetListChange(day, removed.programExerciseId)
-            val result = repo.applyToRun(runId, planId, day, listOfNotNull(
+            val result = repo.applyToRun(runId, planId, day, source = "phone", edits = listOfNotNull(
                 TrackEdit(removed.programExerciseId, Slot.MAIN) { rows ->
                     SetEditor.keepingIndexStamps(rows, SetEditor.insertSet(rows, removed.index, removed.main))
                 },

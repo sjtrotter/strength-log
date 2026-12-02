@@ -1,5 +1,6 @@
 package cloud.trotter.log.strength.ui.backup
 
+import cloud.trotter.log.strength.domain.diag.DiagLog
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -67,6 +68,7 @@ class BackupViewModel @Inject constructor(
     private val csvHistoryService: CsvHistoryService,
     private val settings: SettingsStore,
     @ApplicationScope private val appScope: CoroutineScope,
+    private val diag: DiagLog = DiagLog.None,
 ) : ViewModel() {
 
     private val codec = BackupCodec()
@@ -105,7 +107,7 @@ class BackupViewModel @Inject constructor(
         val name = DocumentFile.fromTreeUri(context, uri)?.name ?: "Selected folder"
         try {
             settings.enableAutoBackup(uri.toString(), name)
-            AutoBackupScheduler.enable(context)
+            AutoBackupScheduler.enable(context, diag)
         } catch (error: Exception) {
             runCatching { context.contentResolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
             throw error
@@ -120,9 +122,9 @@ class BackupViewModel @Inject constructor(
                     Uri.parse(stored),
                     Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
                 )
-            }
+            }.onFailure { diag.error("backup.release_permission", it) }
         }
-        AutoBackupScheduler.disable(context)
+        AutoBackupScheduler.disable(context, diag)
         settings.disableAutoBackup()
     }
 
@@ -155,6 +157,7 @@ class BackupViewModel @Inject constructor(
                 appScope.async { backupService.import(text) }.await()
                 postMessage(UiText.BackupStatus(BackupStatusKind.BACKUP_RESTORED), isError = false)
             } catch (e: RestoreInterruption.CleanupPending) {
+                diag.error("backup.operation", e)
                 // Everything the user owns landed; only the journal/marker
                 // cleanup didn't, and that replays itself. A success with a
                 // footnote, not a failure.
@@ -239,17 +242,22 @@ class BackupViewModel @Inject constructor(
             try {
                 block()
             } catch (e: BackupError) {
+                diag.error("backup.operation", e)
                 postMessage(TransferErrorMessages.of(e), isError = true)
             } catch (e: CsvImportError) {
+                diag.error("backup.operation", e)
                 postMessage(TransferErrorMessages.of(e), isError = true)
             } catch (e: RestoreInterruption) {
+                diag.error("backup.operation", e)
                 // The picked file was fine; the restore was cut part-way. Saying
                 // "couldn't access that file" would send the user after entirely
                 // the wrong problem.
                 postMessage(TransferErrorMessages.of(e), isError = true)
             } catch (e: IOException) {
+                diag.error("backup.operation", e)
                 postMessage(UiText.FileAccessFailure(e.message), isError = true)
             } catch (e: SecurityException) {
+                diag.error("backup.operation", e)
                 // A revoked/expired SAF grant surfaces here, not as a crash.
                 postMessage(UiText.FilePermissionLost, isError = true)
             } finally {

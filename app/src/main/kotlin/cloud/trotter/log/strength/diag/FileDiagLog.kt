@@ -108,8 +108,10 @@ class FileDiagLog @Inject constructor(
                 val fields = mutableListOf<Pair<String, Any?>>("where" to where,
                     "class" to DiagText(error.javaClass.name))
                 diagnosticMessage(error)?.let { fields += "msg" to DiagText(it) }
-                fields += "causes" to DiagText(generateSequence(error.cause) { it.cause }
-                    .take(3).joinToString("|") { it.javaClass.name })
+                error.cause?.let { cause ->
+                    fields += "causes" to DiagText(generateSequence(cause) { it.cause }
+                        .take(3).joinToString("|") { it.javaClass.name })
+                }
                 fields += "frames" to DiagText(frames(error, 3))
                 if (rate != null && rate.repeats > 0) fields += "repeats" to rate.repeats
                 enqueue(line("error", fields))

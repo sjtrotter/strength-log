@@ -71,7 +71,7 @@ class WearSyncPublisher(
                     diag.error("wear.publish", e)
                 }
             },
-            warnOversize = { size -> diag.error("wear.oversize", IllegalStateException("Snapshot bytes=$size limit=$MAX_SNAPSHOT_BYTES")) },
+            warnOversize = { size -> diag.log("wear_oversize", "bytes" to size, "limit" to MAX_SNAPSHOT_BYTES) },
         )
     }
 

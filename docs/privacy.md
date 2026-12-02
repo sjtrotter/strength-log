@@ -31,9 +31,9 @@ events, settings changes, errors with short messages, and weights, reps and
 times. It also includes a snapshot of the app version, phone model, Android
 version, locale, time zone, display settings, units, setup status, plan origin,
 goal kind, day count and older-adult variant, automatic-backup status, database
-table counts and version,
-permission and background-running status, Health Connect availability and
-permission count, watch connection and sync status, and dropped-log-line count.
+row counts per table and version, permission and background-running status,
+Health Connect availability and permission count, watch connection and sync
+status, and dropped-log-line count.
 It never includes names you typed, notes, file paths or URIs, GPS points or
 locations. It stays on your phone and leaves only when you tap Report a problem.
 

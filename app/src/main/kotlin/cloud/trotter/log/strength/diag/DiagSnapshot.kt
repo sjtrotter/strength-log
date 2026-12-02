@@ -10,14 +10,13 @@ import android.os.PowerManager
 import androidx.core.app.NotificationManagerCompat
 import cloud.trotter.log.strength.BuildConfig
 import cloud.trotter.log.strength.data.PlanRepository
+import cloud.trotter.log.strength.data.TrackerRepository
 import cloud.trotter.log.strength.data.db.StrengthDatabase
 import cloud.trotter.log.strength.data.db.entity.PlanOrigin
 import cloud.trotter.log.strength.data.prefs.SettingsStore
 import cloud.trotter.log.strength.data.serialization.PlanGoalJson
-import cloud.trotter.log.strength.data.serialization.SetupRecipeJson
 import cloud.trotter.log.strength.data.serialization.planSettings
 import cloud.trotter.log.strength.domain.model.PlanGoal
-import cloud.trotter.log.strength.domain.progression.Progression
 import cloud.trotter.log.strength.sync.WearSyncStore
 import cloud.trotter.log.strength.transfer.health.HealthConnectReader
 import com.google.android.gms.wearable.Wearable
@@ -26,6 +25,7 @@ import java.time.ZoneId
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -71,8 +71,7 @@ class DiagSnapshot @Inject constructor(
         }
         header.field("plan_older_adult") {
             selectedPlan()?.let { plan ->
-                plan.recipeJson?.let(SetupRecipeJson::olderAdult)
-                    ?: (settings.lifterProfileFlow.first().age?.let { it >= Progression.OLDER_ADULT_AGE } == true)
+                TrackerRepository.olderAdult(plan, settings.lifterProfileFlow.first())
             }
         }
         header.field("auto_backup_enabled") { settings.autoBackupSettingsFlow.first().enabled }
@@ -109,10 +108,12 @@ class DiagSnapshot @Inject constructor(
             }
             header.field("standby_bucket") { context.getSystemService(UsageStatsManager::class.java).appStandbyBucket }
         }
-        header.field("health_connect_available") { health.availabilityForReport() }
+        header.field("health_connect_available") {
+            runInterruptible(Dispatchers.IO) { health.availabilityForReport() }
+        }
         header.field("health_connect_granted_permission_count") { health.grantedPermissionCountForReport() }
         header.field("wear_connected_node_count") { Wearable.getNodeClient(context).connectedNodes.await().size }
-        header.field("wear_last_processed_edit") { wear.processedEditsFlow.first().maxOrNull() ?: 0L }
+        header.field("wear_last_processed_edit") { wear.processedEditsFlow.first().lastOrNull() ?: 0L }
         header.field("wear_snapshot_revision") { wear.snapshotRevision() }
         header.field("dropped_lines") { log.droppedLineCount }
         header.render()

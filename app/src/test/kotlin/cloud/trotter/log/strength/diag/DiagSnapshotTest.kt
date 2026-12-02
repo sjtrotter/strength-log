@@ -77,7 +77,7 @@ class DiagSnapshotTest {
             assertEquals("1", fields["db_rows.plan"])
             assertEquals("unavailable", fields["health_connect_available"])
             assertEquals("2", fields["health_connect_granted_permission_count"])
-            assertEquals("44", fields["wear_last_processed_edit"])
+            assertEquals("33", fields["wear_last_processed_edit"])
             assertEquals("1", fields["wear_snapshot_revision"])
             assertEquals("0", fields["dropped_lines"])
             assertTrue(fields.keys.any { it.startsWith("permission.android.permission.") })

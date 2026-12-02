@@ -11,7 +11,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
@@ -32,7 +32,7 @@ import org.robolectric.annotation.Config
 class DiagDatabaseTest {
     @Test fun tableListMatchesNewestSchemaAndRoomWritesNameTheTable() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        val dispatcher = StandardTestDispatcher(testScheduler)
         val db = Room.inMemoryDatabaseBuilder(context, StrengthDatabase::class.java)
             .allowMainThreadQueries().setQueryCoroutineContext(dispatcher).build()
         try {
@@ -62,6 +62,7 @@ class DiagDatabaseTest {
             runCurrent()
             assertTrue(events.isEmpty())
             db.planDao().insertPlan(PlanEntity(0, "sentinel-plan", "AUTHORED", 0, 0))
+            runCurrent()
             assertTrue(withTimeout(2_000) { written.await() }.split(',').contains("plan"))
             assertEquals(1L, database.rowCount("plan"))
             observer.cancelAndJoin()

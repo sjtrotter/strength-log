@@ -85,7 +85,8 @@ class FileDiagLogTest {
         }
         val previous = File(directory, "previous.log")
         val current = File(directory, "current.log")
-        assertTrue(previous.length() in 1..1048576)
+        assertTrue(previous.length() > 256 * 1024)
+        assertTrue(previous.length() <= 1048576)
         assertTrue(current.length() in 1..1048576)
         assertTrue(previous.length() + current.length() <= 2097152)
         val exported = log.export().readLines()
@@ -232,6 +233,7 @@ class FileDiagLogTest {
         assertEquals(failures.size, lines.size)
         lines.forEach { line ->
             assertFalse(line.contains(" msg="))
+            assertFalse(line.contains(" causes="))
             assertFalse(line.contains("sentinel"))
         }
     }

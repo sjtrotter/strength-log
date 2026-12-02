@@ -41,9 +41,9 @@ class StrengthLogWearListenerService : WearableListenerService() {
             // Swaps ride their own path so an older phone drops them by filter
             // rather than failing to decode them as a set edit.
             WearSyncPaths.EXERCISE_SWAP ->
-                receive({ SyncCodec.decodeSwap(event.data) }) { applier.apply(it) }
+                receive("wear.swap", { SyncCodec.decodeSwap(event.data) }) { applier.apply(it) }
             WearSyncPaths.CARDIO ->
-                receive({ SyncCodec.decodeCardio(event.data) }) { cardioApplier.apply(it) }
+                receive("wear.cardio", { SyncCodec.decodeCardio(event.data) }) { cardioApplier.apply(it) }
         }
     }
 
@@ -70,19 +70,20 @@ class StrengthLogWearListenerService : WearableListenerService() {
     /** Decode-then-apply with the robustness contract above: neither half may throw
      *  out of the callback, and a payload that fails either is logged and dropped. */
     private fun <T> receive(
+        where: String,
         decode: () -> T,
         apply: suspend (T) -> Any,
     ) {
         val message = try {
             decode()
         } catch (e: Exception) {
-            diagLog.error("wear.decode", e)
+            diagLog.error("$where.decode", e)
             return
         }
         try {
             runBlocking { apply(message) }
         } catch (e: Exception) {
-            diagLog.error("wear.apply", e)
+            diagLog.error("$where.apply", e)
         }
     }
 }

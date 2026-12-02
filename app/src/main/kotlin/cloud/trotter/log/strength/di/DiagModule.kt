@@ -5,7 +5,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
 import cloud.trotter.log.strength.diag.ChargingState
-import cloud.trotter.log.strength.diag.DiagLog
+import cloud.trotter.log.strength.domain.diag.DiagLog
 import cloud.trotter.log.strength.diag.FileDiagLog
 import dagger.Binds
 import dagger.Module

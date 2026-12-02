@@ -1,13 +1,11 @@
 package cloud.trotter.log.strength
 
 import android.app.Application
-import android.app.ActivityManager
-import android.app.ApplicationExitInfo
 import android.os.Build
 import cloud.trotter.log.strength.diag.FileDiagLog
+import cloud.trotter.log.strength.diag.DiagHooks
 import cloud.trotter.log.strength.diag.DiagCrashHandler
 import javax.inject.Inject
-import android.util.Log
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
@@ -29,6 +27,7 @@ import kotlinx.coroutines.launch
 @HiltAndroidApp
 class StrengthLogApp : Application() {
     @Inject lateinit var diagLog: FileDiagLog
+    @Inject lateinit var diagHooks: DiagHooks
 
     /**
      * The wear-sync publisher observes state for the whole process lifetime (D6,
@@ -97,31 +96,18 @@ class StrengthLogApp : Application() {
         if (previousHandler !is DiagCrashHandler) {
             Thread.setDefaultUncaughtExceptionHandler(DiagCrashHandler(diagLog, previousHandler))
         }
+        val appScope = EntryPointAccessors
+            .fromApplication(this, AppScopeEntryPoint::class.java)
+            .appScope()
+
+        diagHooks.start(this, appScope)
+
         EntryPointAccessors.fromApplication(this, WearSyncEntryPoint::class.java)
             .wearSyncPublisher()
             .start()
         EntryPointAccessors.fromApplication(this, WidgetEntryPoint::class.java)
             .todayWidgetUpdater()
             .start()
-
-        val appScope = EntryPointAccessors
-            .fromApplication(this, AppScopeEntryPoint::class.java)
-            .appScope()
-
-        if (Build.VERSION.SDK_INT >= 30) appScope.launch {
-            runCatching {
-                val exit = getSystemService(ActivityManager::class.java)
-                    .getHistoricalProcessExitReasons(packageName, 0, 1).firstOrNull()
-                if (exit == null) diagLog.log("last_exit none")
-                else {
-                    val reason = ApplicationExitInfo::class.java.fields.firstOrNull {
-                        it.name.startsWith("REASON_") && it.getInt(null) == exit.reason
-                    }?.name ?: "REASON_UNKNOWN"
-                    diagLog.log("last_exit", "reason" to reason, "status" to exit.status,
-                        "importance" to exit.importance, "at" to exit.timestamp)
-                }
-            }
-        }
 
         val backupService = EntryPointAccessors
             .fromApplication(this, BackupEntryPoint::class.java)
@@ -142,7 +128,7 @@ class StrengthLogApp : Application() {
             runCatching {
                 EntryPointAccessors.fromApplication(this@StrengthLogApp, LauncherEntryPoint::class.java)
                     .launcherAliasMigration().runOnce()
-            }.onFailure { Log.e(TAG, "Launcher alias repair failed; will retry next launch", it) }
+            }.onFailure { diagLog.error("startup.launcher_repair", it) }
         }
 
         // The startup repairs, in order, in one coroutine — genuinely ordered
@@ -158,24 +144,20 @@ class StrengthLogApp : Application() {
         // idempotent, so the next launch retries.
         appScope.launch {
             runCatching { backupService.reconcilePendingRestore() }
-                .onFailure { Log.e(TAG, "Pending restore not reconciled; will retry next launch", it) }
+                .onFailure { diagLog.error("startup.reconcile_restore", it) }
 
             // Reinterprets reps logged for holds that are TIMED (plank, ...) as
             // seconds. A DataStore flag makes it a no-op after the first
             // success. One undecodable row rolls the whole fixup back, and it
             // retries next launch.
             runCatching { repository.runLegacyTimedFixupIfNeeded() }
-                .onFailure { Log.e(TAG, "Legacy TIMED fixup failed; will retry next launch", it) }
+                .onFailure { diagLog.error("startup.timed_fixup", it) }
             runCatching { repository.adoptLegacySessionStartIfNeeded() }
-                .onFailure { Log.e(TAG, "Legacy session start adoption failed", it) }
+                .onFailure { diagLog.error("startup.session_start", it) }
             runCatching { plans.runPlanSettingsFixupIfNeeded() }
-                .onFailure { Log.e(TAG, "Plan settings fixup failed; will retry next launch", it) }
+                .onFailure { diagLog.error("startup.plan_fixup", it) }
             runCatching { history.ensureSessionNotesMoved() }
-                .onFailure { Log.e(TAG, "Session notes move failed; will retry next launch", it) }
+                .onFailure { diagLog.error("startup.session_notes", it) }
         }
-    }
-
-    private companion object {
-        const val TAG = "StrengthLogApp"
     }
 }

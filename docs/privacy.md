@@ -26,9 +26,16 @@ All app data lives in a local database and local preferences on your device
 is transmitted anywhere by the app. Uninstalling the app deletes it, unless
 you've made a backup (see below).
 
-The app keeps a small diagnostic event log on your device (no names, notes,
-typed values or locations), never uploads it, and shares it only when you tap
-Share diagnostic log.
+The app keeps a diagnostic log on your phone. A problem report includes app
+events, settings changes, errors with short messages, and weights, reps and
+times. It also includes a snapshot of the app version, phone model, Android
+version, locale, time zone, display settings, units, setup status, plan origin,
+goal kind, day count and older-adult variant, automatic-backup status, database
+row counts per table and version, permission and background-running status,
+Health Connect availability and permission count, watch connection and sync
+status, and dropped-log-line count.
+It never includes names you typed, notes, file paths or URIs, GPS points or
+locations. It stays on your phone and leaves only when you tap Report a problem.
 
 If you use the phone and watch together, the two devices sync your program
 and logged sets directly with each other over Android's on-device Wearable

@@ -746,11 +746,6 @@ class TrackerRepository(
         settings.setLegacyTimedFixupDone()
     }
 
-    /** A setup plan's own 65+ answer wins over the profile age (#592 may change the tie-break; it lives here). */
-    private fun olderAdult(plan: PlanEntity?, profile: LifterProfile): Boolean =
-        plan?.recipeJson?.let(SetupRecipeJson::olderAdult)
-            ?: (profile.age?.let { it >= Progression.OLDER_ADULT_AGE } == true)
-
     // --- live logs -----------------------------------------------------------
 
     /** Pure read: seeding and writes remain the caller's responsibility. A seed also reads other days' rows,
@@ -2966,5 +2961,10 @@ class TrackerRepository(
 
     companion object {
         const val CARDIO_LABEL_MAX_LENGTH = 80
+
+        /** A setup plan's own 65+ answer wins over the profile age (#592 may change the tie-break; it lives here). */
+        fun olderAdult(plan: PlanEntity?, profile: LifterProfile): Boolean =
+            plan?.recipeJson?.let(SetupRecipeJson::olderAdult)
+                ?: (profile.age?.let { it >= Progression.OLDER_ADULT_AGE } == true)
     }
 }

@@ -72,9 +72,11 @@ class WearSyncStoreTest {
     @Test
     fun `revision increments monotonically`() = runTest {
         val store = newStore().first
+        assertEquals(0L, store.snapshotRevision())
         assertEquals(1L, store.nextStamp().revision)
         assertEquals(2L, store.nextStamp().revision)
         assertEquals(3L, store.nextStamp().revision)
+        assertEquals(3L, store.snapshotRevision())
     }
 
     @Test

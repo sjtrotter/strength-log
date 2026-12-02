@@ -772,6 +772,7 @@ private fun SetupRoute(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var sharingDiagnostics by remember { mutableStateOf(false) }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     SetupScreen(
         state = state,
@@ -795,11 +796,16 @@ private fun SetupRoute(
             onOpenBackup = onOpenBackup,
             onOpenLicenses = onOpenLicenses,
             onShareDiagnostics = {
-                scope.launch {
-                    try {
-                        context.startActivity(diagnostics.shareIntent())
-                    } catch (_: IOException) {
-                        // A full or unavailable cache cannot produce a shareable file.
+                if (!sharingDiagnostics) {
+                    sharingDiagnostics = true
+                    scope.launch {
+                        try {
+                            context.startActivity(diagnostics.shareIntent())
+                        } catch (_: IOException) {
+                            // A full or unavailable cache cannot produce a shareable file.
+                        } finally {
+                            sharingDiagnostics = false
+                        }
                     }
                 }
             },

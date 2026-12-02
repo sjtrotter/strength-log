@@ -1,6 +1,6 @@
 package cloud.trotter.log.strength.transfer.health
 
-import android.util.Log
+import cloud.trotter.log.strength.domain.diag.DiagLog
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.records.Record
 import androidx.health.connect.client.records.ActiveCaloriesBurnedRecord
@@ -38,6 +38,7 @@ class HealthConnectPublisher(
     private val clientProvider: HealthConnectClientProvider,
     private val repository: HistoryRepository,
     private val zone: ZoneId = ZoneId.systemDefault(),
+    private val diag: DiagLog = DiagLog.None,
 ) : SessionPublisher {
 
     private val cardioPublicationMutex = Mutex()
@@ -74,7 +75,7 @@ class HealthConnectPublisher(
                     if (record != null) client.insertRecords(listOf(record))
                     true
                 } catch (t: Throwable) {
-                    Log.w(TAG, "Health Connect replacement for cardio session $cardioSessionId failed; skipping", t)
+                    diag.error("health.replace_cardio", t)
                     false
                 }
             }
@@ -90,7 +91,7 @@ class HealthConnectPublisher(
                         CardioRecordMapper.toExerciseSession(session, zone)?.let { client.insertRecords(listOf(it)) }
                     }
                 } catch (t: Throwable) {
-                    Log.w(TAG, "Health Connect publish for cardio session $id failed; skipping", t)
+                    diag.error("health.publish_cardio", t)
                     allPublished = false
                 }
             }
@@ -113,7 +114,7 @@ class HealthConnectPublisher(
         val client = try {
             clientProvider.get()
         } catch (t: Throwable) {
-            Log.w(TAG, "Health Connect unavailable; skipping publish", t)
+            diag.error("health.client", t)
             null
         } ?: return false
 
@@ -122,7 +123,7 @@ class HealthConnectPublisher(
         val granted = try {
             client.permissionController.getGrantedPermissions()
         } catch (t: Throwable) {
-            Log.w(TAG, "Health Connect permission check failed; skipping publish", t)
+            diag.error("health.permissions", t)
             return false
         }
         if (HealthConnectPermissions.WRITE_EXERCISE !in granted) return false
@@ -151,7 +152,7 @@ class HealthConnectPublisher(
         }
         true
     } catch (t: Throwable) {
-        Log.w(TAG, "Health Connect delete for session $sessionId failed; skipping", t)
+        diag.error("health.delete", t)
         false
     }
 
@@ -180,11 +181,7 @@ class HealthConnectPublisher(
     } catch (t: Throwable) {
         // Degrade invisibly (A3): a workout the user already completed and
         // saved locally must never fail because of an optional export.
-        Log.w(TAG, "Health Connect publish for session $sessionId failed; skipping", t)
+        diag.error("health.publish", t)
         false
-    }
-
-    private companion object {
-        const val TAG = "HealthConnectPublish"
     }
 }

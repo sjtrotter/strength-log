@@ -325,9 +325,9 @@ class SetupSectionsTest {
         composeTestRule.setContent { AppTheme {
             SetupScreen(SetupUiState(), setupActions().copy(onShareDiagnostics = { shares++ }))
         } }
-        composeTestRule.onNode(hasScrollAction()).performScrollToNode(hasText("Share diagnostic log"))
+        composeTestRule.onNode(hasScrollAction()).performScrollToNode(hasText("Report a problem"))
         composeTestRule.onNodeWithText("Licenses").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Share diagnostic log").assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithText("Report a problem").assertIsDisplayed().performClick()
         composeTestRule.runOnIdle { assertEquals(1, shares) }
     }
 

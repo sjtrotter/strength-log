@@ -1,6 +1,6 @@
 package cloud.trotter.log.strength.run
 
-import cloud.trotter.log.strength.diag.DiagLog
+import cloud.trotter.log.strength.domain.diag.DiagLog
 import android.Manifest
 import android.app.Service
 import android.content.Context

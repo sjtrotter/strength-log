@@ -1,6 +1,6 @@
 package cloud.trotter.log.strength.di
 
-import cloud.trotter.log.strength.diag.DiagLog
+import cloud.trotter.log.strength.domain.diag.DiagLog
 import android.content.Context
 import dagger.Module
 import dagger.Provides
@@ -40,7 +40,8 @@ object HealthModule {
     fun sessionPublisher(
         clientProvider: HealthConnectClientProvider,
         repository: HistoryRepository,
-    ): SessionPublisher = HealthConnectPublisher(clientProvider, repository)
+        diag: DiagLog,
+    ): SessionPublisher = HealthConnectPublisher(clientProvider, repository, diag = diag)
 
     @Provides
     @Singleton

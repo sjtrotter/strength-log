@@ -1,6 +1,6 @@
 package cloud.trotter.log.strength.sync
 
-import android.util.Log
+import cloud.trotter.log.strength.domain.diag.DiagLog
 import com.google.android.gms.wearable.DataClient
 import com.google.android.gms.wearable.PutDataRequest
 import cloud.trotter.log.strength.domain.sync.SyncCodec
@@ -39,6 +39,7 @@ class WearSyncPublisher(
     private val store: WearSyncStore,
     private val dataClient: DataClient,
     parentScope: CoroutineScope,
+    private val diag: DiagLog = DiagLog.None,
 ) {
 
     private val scope = parentScope + SupervisorJob()
@@ -67,15 +68,14 @@ class WearSyncPublisher(
                 } catch (e: Exception) {
                     // A failed publish is not fatal: the next state change republishes, and
                     // the watch keeps rendering its cached snapshot until then.
-                    Log.w(TAG, "snapshot publish failed", e)
+                    diag.error("wear.publish", e)
                 }
             },
-            warnOversize = { size -> Log.w(TAG, "snapshot is $size bytes; skipping publish (limit $MAX_SNAPSHOT_BYTES)") },
+            warnOversize = { size -> diag.error("wear.oversize", IllegalStateException("Snapshot bytes=$size limit=$MAX_SNAPSHOT_BYTES")) },
         )
     }
 
     companion object {
-        private const val TAG = "WearSyncPublisher"
         internal const val MAX_SNAPSHOT_BYTES = 90_000
     }
 }

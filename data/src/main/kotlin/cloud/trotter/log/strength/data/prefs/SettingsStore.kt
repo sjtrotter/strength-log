@@ -26,6 +26,7 @@ import cloud.trotter.log.strength.domain.units.WeightUnit
 import cloud.trotter.log.strength.domain.units.DistanceUnit
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
@@ -125,6 +126,53 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
 
         val THEME = stringPreferencesKey("theme")
         val EFFORT_SCALE = stringPreferencesKey("effort_scale")
+    }
+
+    private companion object {
+        val LOGGED_KEYS: Map<Preferences.Key<*>, Set<String>?> = mapOf(
+            Keys.WEIGHT_UNIT to WeightUnit.entries.map { it.name }.toSet(),
+            Keys.DISTANCE_UNIT to DistanceUnit.entries.map { it.name }.toSet(),
+            Keys.THEME to ThemePreference.entries.map { it.name }.toSet(),
+            Keys.KEEP_SCREEN to KeepScreenOn.entries.map { it.name }.toSet(),
+            Keys.EFFORT_SCALE to EffortScale.entries.map { it.name }.toSet(),
+            Keys.WIZARD_COMPLETE to null, Keys.GPS_DISTANCE to null,
+            Keys.WARM_UP to null, Keys.COOL_DOWN to null, Keys.SAVE_ROUTE to null,
+            Keys.REST_TIMER_ENABLED to null, Keys.REST_RAMP_SECONDS to null,
+            Keys.REST_TOP_SECONDS to null, Keys.REST_BACKOFF_SECONDS to null,
+            Keys.REST_WORK_SECONDS to null, Keys.REST_LIGHT_SECONDS to null,
+            Keys.KEEP_SCREEN_ON to null, Keys.TOP_SET_HELPER_SEEN to null,
+            Keys.SUPERSET_HELPER_SEEN to null, Keys.AUTO_BACKUP_ENABLED to null,
+            Keys.AUTO_BACKUP_CADENCE_HOURS to null,
+            Keys.BODYWEIGHT to null, Keys.BODYWEIGHT_TENTHS_LB to null,
+        )
+
+        val legacyPlanKeys: List<Preferences.Key<*>> = listOf(
+            Keys.EMPHASIS, Keys.CARDIO_MODE, Keys.CARDIO_PLACEMENT, Keys.FIVE_K,
+            Keys.DAYS_PER_WEEK, Keys.SPLIT, Keys.ANCHOR_SCHEME, Keys.DEADLIFT_VARIANT,
+            Keys.EQUIPMENT, Keys.SUGGESTED_DAY,
+        )
+    }
+
+    fun loggedChanges(): Flow<List<Pair<String, Any>>> = flow {
+        var previous: Map<String, Any>? = null
+        dataStore.data.collect { prefs ->
+            val values = prefs.asMap()
+            val current = LOGGED_KEYS.map { (key, enumNames) ->
+                val value = values[key]
+                key.name to when {
+                    enumNames != null -> (value as? String)?.takeIf { it in enumNames } ?: "unset"
+                    value is Boolean -> value
+                    value is Number -> value
+                    else -> "unset"
+                }
+            }.toMap()
+            val before = previous
+            previous = current
+            if (before != null) {
+                val changes = current.filter { (key, value) -> before[key] != value }.toList()
+                if (changes.isNotEmpty()) emit(changes)
+            }
+        }
     }
 
     /** Maps each overridable rest category to its DataStore key (SSOT for the
@@ -555,14 +603,6 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
     ): E {
         val name = this[key] ?: return default
         return enumValues<E>().firstOrNull { it.name == name } ?: default
-    }
-
-    private companion object {
-        val legacyPlanKeys: List<Preferences.Key<*>> = listOf(
-            Keys.EMPHASIS, Keys.CARDIO_MODE, Keys.CARDIO_PLACEMENT, Keys.FIVE_K,
-            Keys.DAYS_PER_WEEK, Keys.SPLIT, Keys.ANCHOR_SCHEME, Keys.DEADLIFT_VARIANT,
-            Keys.EQUIPMENT, Keys.SUGGESTED_DAY,
-        )
     }
 }
 

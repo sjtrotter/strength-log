@@ -2,7 +2,7 @@ package cloud.trotter.log.strength
 
 import android.content.Intent
 import android.os.SystemClock
-import cloud.trotter.log.strength.diag.DiagLog
+import cloud.trotter.log.strength.domain.diag.DiagLog
 import cloud.trotter.log.strength.diag.LocalDiagLog
 import cloud.trotter.log.strength.diag.startActivity
 import android.os.Bundle
@@ -53,7 +53,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
-        diagLog.log("lifecycle", "event" to "create", "restored" to (savedInstanceState != null))
         enableEdgeToEdge()
         setContent {
             val themePreference by settings.themePreferenceFlow.collectAsStateWithLifecycle(
@@ -85,7 +84,6 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        diagLog.log("lifecycle", "event" to "stop", "changing_config" to isChangingConfigurations)
         super.onStop()
         if (!isChangingConfigurations) {
             lifecycleScope.launch {
@@ -96,7 +94,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        diagLog.log("lifecycle", "event" to "start")
         lifecycleScope.launch {
             phoneRest.locked {
                 val rest = current()
@@ -104,21 +101,6 @@ class MainActivity : ComponentActivity() {
                 rest?.let(phoneRestRuntime::arm)
             }
         }
-    }
-
-    override fun onResume() {
-        super.onResume()
-        diagLog.log("lifecycle", "event" to "resume")
-    }
-
-    override fun onPause() {
-        diagLog.log("lifecycle", "event" to "pause")
-        super.onPause()
-    }
-
-    override fun onDestroy() {
-        diagLog.log("lifecycle", "event" to "destroy", "changing_config" to isChangingConfigurations)
-        super.onDestroy()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

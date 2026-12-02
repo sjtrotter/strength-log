@@ -1,5 +1,6 @@
 package cloud.trotter.log.strength.di
 
+import cloud.trotter.log.strength.domain.diag.DiagLog
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
@@ -105,8 +106,10 @@ object WearSyncModule {
         source: TodaySnapshotSource,
         store: WearSyncStore,
         dataClient: DataClient,
+        diag: DiagLog,
     ): WearSyncPublisher =
         WearSyncPublisher(
+            diag = diag,
             source = source,
             store = store,
             dataClient = dataClient,

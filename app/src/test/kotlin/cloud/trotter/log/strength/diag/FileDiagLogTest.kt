@@ -6,7 +6,15 @@ import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
+import cloud.trotter.log.strength.transfer.csv.CsvImportError
+import cloud.trotter.log.strength.transfer.backup.BackupError
+import java.io.IOException
 import java.io.File
+import java.time.Duration
+import java.time.format.DateTimeParseException
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.serialization.SerializationException
+import org.robolectric.shadows.ShadowSystemClock
 import java.time.OffsetDateTime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -71,20 +79,20 @@ class FileDiagLogTest {
     @Test fun rotationCapsBothFilesAndExportCopiesPreviousThenCurrent() = runTest {
         val log = FileDiagLog(context, backgroundScope)
         val fields = Array(18) { "field$it" to "x".repeat(64) }
-        repeat(7) { batch ->
+        repeat(23) { batch ->
             repeat(100) { log.log("event", "id" to (batch * 100 + it), *fields) }
             log.export()
         }
         val previous = File(directory, "previous.log")
         val current = File(directory, "current.log")
-        assertTrue(previous.length() in 1..262144)
-        assertTrue(current.length() in 1..262144)
-        assertTrue(previous.length() + current.length() <= 524288)
+        assertTrue(previous.length() in 1..1048576)
+        assertTrue(current.length() in 1..1048576)
+        assertTrue(previous.length() + current.length() <= 2097152)
         val exported = log.export().readLines()
         assertEquals(previous.readLines() + current.readLines(), exported)
         val ids = exported.map { Regex(" id=(\\d+)").find(it)!!.groupValues[1].toInt() }
         assertEquals(ids.sorted(), ids)
-        assertEquals(699, ids.last())
+        assertEquals(2299, ids.last())
     }
 
     @Test fun exportIncludesEveryEarlierLineAndOverwritesTheShare() = runTest {
@@ -162,7 +170,7 @@ class FileDiagLogTest {
     @Test fun crashRecordsFramesAndCausesWithoutMessagesAndAlwaysDelegates() = runTest {
         val log = FileDiagLog(context, backgroundScope)
         val secret = "My private workout note"
-        val error = IllegalStateException(secret, IllegalArgumentException(secret, RuntimeException(secret)))
+        val error = IOException(secret, IllegalArgumentException(secret, RuntimeException(secret)))
         error.stackTrace = Array(14) { StackTraceElement("Example$it", "run", "Example.kt", it + 10) }
         var delegated: Throwable? = null
         val handler = DiagCrashHandler(log) { _, failure -> delegated = failure }
@@ -170,13 +178,104 @@ class FileDiagLogTest {
         assertEquals(error, delegated)
         val text = log.export().readText()
         assertEquals(3, text.lineSequence().count { " crash " in it })
-        assertTrue(text.contains("class=java.lang.IllegalStateException"))
+        assertTrue(text.contains("class=java.io.IOException"))
         assertTrue(text.contains("frames=Example0.run:10|Example1.run:11"))
         assertTrue(text.contains("Example11.run:21"))
         assertFalse(text.contains("Example12"))
         assertFalse(text.contains(secret))
         assertTrue(text.contains("class=java.lang.IllegalArgumentException"))
         assertTrue(text.contains("class=java.lang.RuntimeException"))
+    }
+
+    @Test fun crashIncludesOnlyTheTopLevelAllowedMessageCutTo200() = runTest {
+        val log = FileDiagLog(context, backgroundScope)
+        val error = IllegalStateException("allowed message\n" + "x".repeat(250), RuntimeException("cause-sentinel"))
+        DiagCrashHandler(log, null).uncaughtException(Thread.currentThread(), error)
+        val text = log.export().readText()
+        val msg = text.lineSequence().first().substringAfter(" msg=").substringBefore(' ')
+        assertEquals(("allowed_message_" + "x".repeat(250)).take(200), msg)
+        assertFalse(text.contains("cause-sentinel"))
+    }
+
+    @Test fun errorRecordsClassMessageCausesAndThreeFrames() = runTest {
+        val log = FileDiagLog(context, backgroundScope)
+        val error = IllegalStateException("allowed message\n" + "x".repeat(250),
+            IOException("/sentinel/path", SecurityException("cause-sentinel", RuntimeException("hidden",
+                Error("fourth-cause")))))
+        error.stackTrace = Array(5) { StackTraceElement("Example$it", "run", "Example.kt", it + 10) }
+        log.error("example.read", error)
+        val line = log.export().readLines().single()
+        assertTrue(line.contains(" error where=example.read class=java.lang.IllegalStateException"))
+        assertEquals(("allowed_message_" + "x".repeat(250)).take(200),
+            line.substringAfter(" msg=").substringBefore(' '))
+        assertTrue(line.contains("causes=java.io.IOException|java.lang.SecurityException|java.lang.RuntimeException"))
+        assertTrue(line.endsWith("frames=Example0.run:10|Example1.run:11|Example2.run:12"))
+        listOf("sentinel", "hidden", "fourth-cause", "Example3", "java.lang.Error").forEach {
+            assertFalse(line.contains(it))
+        }
+        assertTrue(line.length <= 1024)
+    }
+
+    @Test fun errorOmitsMessagesForEveryDenylistedHierarchy() = runTest {
+        val log = FileDiagLog(context, backgroundScope)
+        val failures = listOf(
+            object : IOException("/sentinel/private/file") {},
+            NumberFormatException("sentinel-number"),
+            object : SecurityException("sentinel-security") {},
+            DateTimeParseException("sentinel-date", "sentinel-input", 0),
+            object : SerializationException("sentinel-json") {},
+            CsvImportError.MissingApproval(listOf("sentinel-exercise-name")),
+            BackupError.InvalidCustomExercise("sentinel-backup-name"),
+        )
+        failures.forEachIndexed { index, error -> log.error("denied.$index", error) }
+        val lines = log.export().readLines()
+        assertEquals(failures.size, lines.size)
+        lines.forEach { line ->
+            assertFalse(line.contains(" msg="))
+            assertFalse(line.contains("sentinel"))
+        }
+    }
+
+    @Test fun cancellationAndSubclassesWriteNothing() = runTest {
+        val log = FileDiagLog(context, backgroundScope)
+        log.error("cancel", CancellationException("sentinel-cancel"))
+        log.error("cancel", object : CancellationException("sentinel-subclass") {})
+        assertTrue(log.export().readText().isEmpty())
+        assertTrue(ShadowLog.getLogsForTag("exlog").isEmpty())
+    }
+
+    @Test fun errorsAreRateLimitedPerWhereAndClassAndReportRepeats() = runTest {
+        val log = FileDiagLog(context, backgroundScope)
+        log.error("one", IllegalStateException("first"))
+        repeat(3) { log.error("one", IllegalStateException("suppressed")) }
+        log.error("two", IllegalStateException("other-where"))
+        log.error("one", RuntimeException("other-class"))
+        ShadowSystemClock.advanceBy(Duration.ofMillis(59_999))
+        log.error("one", IllegalStateException("suppressed"))
+        assertEquals(3, log.export().readLines().size)
+        ShadowSystemClock.advanceBy(Duration.ofMillis(1))
+        log.error("one", IllegalStateException("next"))
+        val lines = log.export().readLines()
+        assertEquals(4, lines.size)
+        assertTrue(lines.last().contains("msg=next"))
+        assertTrue(lines.last().endsWith("repeats=4"))
+        assertFalse(lines.any { "suppressed" in it })
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(60))
+        log.error("one", IllegalStateException("reset"))
+        assertFalse(log.export().readLines().last().contains("repeats="))
+    }
+
+    @Test fun exportPrependsSnapshotAndDroppedCountSurvivesAFlush() = runTest {
+        val log = FileDiagLog(context, backgroundScope)
+        repeat(300) { log.log("event", "id" to it) }
+        val header = "# snapshot\nfield=unavailable\n"
+        val text = log.export(header).readText()
+        assertTrue(text.startsWith(header))
+        assertTrue(text.contains(" event id="))
+        val dropped = log.droppedLineCount
+        assertTrue(dropped > 0)
+        log.export()
+        assertEquals(dropped, log.droppedLineCount)
     }
 
     @Test fun crashStillDelegatesWhenDiskFails() = runTest {

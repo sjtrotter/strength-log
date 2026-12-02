@@ -17,6 +17,7 @@ import cloud.trotter.log.strength.data.db.entity.WorkoutSessionEntity
 import cloud.trotter.log.strength.data.prefs.SettingsStore
 import cloud.trotter.log.strength.data.mapping.toEntity
 import cloud.trotter.log.strength.domain.cardio.ManualCardio
+import cloud.trotter.log.strength.domain.diag.DiagLog
 import cloud.trotter.log.strength.domain.model.CardioActivity
 import cloud.trotter.log.strength.domain.model.SetKind
 import java.io.File
@@ -120,6 +121,17 @@ class HealthConnectPublisherTest {
 
     private fun publisher(client: FakeHealthConnectClient?) =
         HealthConnectPublisher(HealthConnectClientProvider { client }, repo)
+
+    @Test fun providerFailuresUseTheInjectedDiagnosticLog() = runTest {
+        val errors = mutableListOf<Pair<String, Throwable>>()
+        val diag = object : DiagLog {
+            override fun log(kind: String, vararg fields: Pair<String, Any?>) = Unit
+            override fun error(where: String, error: Throwable) { errors += where to error }
+        }
+        val failure = IllegalStateException("provider failed")
+        HealthConnectPublisher(HealthConnectClientProvider { throw failure }, repo, diag = diag).publish(0)
+        assertEquals(listOf("health.client" to failure), errors)
+    }
 
     @Test
     fun unavailableProvider_isANoOp() = runTest {

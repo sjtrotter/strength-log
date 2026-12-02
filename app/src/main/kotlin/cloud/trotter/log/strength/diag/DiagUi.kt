@@ -1,5 +1,6 @@
 package cloud.trotter.log.strength.diag
 
+import cloud.trotter.log.strength.domain.diag.DiagLog
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
@@ -9,6 +10,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.core.content.FileProvider
+import cloud.trotter.log.strength.BuildConfig
 import cloud.trotter.log.strength.R
 import java.io.File
 
@@ -31,6 +33,9 @@ internal fun diagnosticShareIntent(context: Context, file: File): Intent {
     val title = context.getString(R.string.diagnostics_share_title)
     val send = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
+        putExtra(Intent.EXTRA_EMAIL, arrayOf(context.getString(R.string.support_email)))
+        putExtra(Intent.EXTRA_SUBJECT, context.getString(R.string.diagnostics_share_subject, BuildConfig.VERSION_NAME))
+        putExtra(Intent.EXTRA_TEXT, context.getString(R.string.diagnostics_share_prompt))
         putExtra(Intent.EXTRA_STREAM, uri)
         clipData = ClipData.newUri(context.contentResolver, title, uri)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)

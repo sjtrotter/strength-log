@@ -1,7 +1,7 @@
 package cloud.trotter.log.strength.ui.day
 
 import cloud.trotter.log.strength.domain.progression.CardioEffort
-import cloud.trotter.log.strength.diag.DiagLog
+import cloud.trotter.log.strength.domain.diag.DiagLog
 import cloud.trotter.log.strength.diag.ChargingState
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel

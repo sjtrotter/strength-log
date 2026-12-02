@@ -61,6 +61,8 @@ class WearSyncStore(
         return stamp
     }
 
+    suspend fun snapshotRevision(): Long = dataStore.data.first()[REVISION] ?: 0L
+
     private fun mintEpoch(): Long {
         val seconds = (nowMillis() / 1000L).coerceAtLeast(1L)
         val salt = entropy() and 0x3FF

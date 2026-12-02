@@ -51,6 +51,12 @@ open class HealthConnectReader(
      *  exception (e.g. a throwing getSdkStatus) degrades to "unavailable" (A3). */
     open fun isAvailable(): Boolean = runCatching { clientProvider.get() != null }.getOrDefault(false)
 
+    // Report reads preserve provider failures so the snapshot can distinguish them from a denied grant.
+    open fun availabilityForReport(): Boolean = clientProvider.get() != null
+
+    open suspend fun grantedPermissionCountForReport(): Int =
+        clientProvider.get()?.permissionController?.getGrantedPermissions()?.size ?: 0
+
     /**
      * Whether the workout-write permission is granted — the single grant that
      * decides whether [SessionPublisher] exports anything at all. The Log screen

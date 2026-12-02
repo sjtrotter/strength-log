@@ -1,6 +1,6 @@
 package cloud.trotter.log.strength.sync
 
-import android.util.Log
+import cloud.trotter.log.strength.domain.diag.DiagLog
 import com.google.android.gms.wearable.MessageEvent
 import com.google.android.gms.wearable.WearableListenerService
 import dagger.hilt.android.AndroidEntryPoint
@@ -30,6 +30,7 @@ import kotlinx.coroutines.runBlocking
 @AndroidEntryPoint
 class StrengthLogWearListenerService : WearableListenerService() {
 
+    @Inject lateinit var diagLog: DiagLog
     @Inject lateinit var applier: SetEditApplier
     @Inject lateinit var cardioApplier: CardioDeltaApplier
     @Inject lateinit var syncStore: WearSyncStore
@@ -40,15 +41,15 @@ class StrengthLogWearListenerService : WearableListenerService() {
             // Swaps ride their own path so an older phone drops them by filter
             // rather than failing to decode them as a set edit.
             WearSyncPaths.EXERCISE_SWAP ->
-                receive("exercise-swap", { SyncCodec.decodeSwap(event.data) }) { applier.apply(it) }
+                receive({ SyncCodec.decodeSwap(event.data) }) { applier.apply(it) }
             WearSyncPaths.CARDIO ->
-                receive("cardio", { SyncCodec.decodeCardio(event.data) }) { cardioApplier.apply(it) }
+                receive({ SyncCodec.decodeCardio(event.data) }) { cardioApplier.apply(it) }
         }
     }
 
     private fun receiveSetEdit(bytes: ByteArray) {
         val delta = try { SyncCodec.decodeDelta(bytes) } catch (e: Exception) {
-            Log.w(TAG, "dropping malformed set-edit payload", e)
+            diagLog.error("wear.decode_set", e)
             return
         }
         try {
@@ -61,7 +62,7 @@ class StrengthLogWearListenerService : WearableListenerService() {
                 syncStore.finishIncomingChange(tick)
             }
         } catch (e: Exception) {
-            Log.w(TAG, "dropping set-edit that failed to apply", e)
+            diagLog.error("wear.apply_set", e)
             runCatching { runBlocking { syncStore.finishIncomingChange(null) } }
         }
     }
@@ -69,24 +70,19 @@ class StrengthLogWearListenerService : WearableListenerService() {
     /** Decode-then-apply with the robustness contract above: neither half may throw
      *  out of the callback, and a payload that fails either is logged and dropped. */
     private fun <T> receive(
-        kind: String,
         decode: () -> T,
         apply: suspend (T) -> Any,
     ) {
         val message = try {
             decode()
         } catch (e: Exception) {
-            Log.w(TAG, "dropping malformed $kind payload", e)
+            diagLog.error("wear.decode", e)
             return
         }
         try {
             runBlocking { apply(message) }
         } catch (e: Exception) {
-            Log.w(TAG, "dropping $kind that failed to apply", e)
+            diagLog.error("wear.apply", e)
         }
-    }
-
-    private companion object {
-        const val TAG = "WearListener"
     }
 }

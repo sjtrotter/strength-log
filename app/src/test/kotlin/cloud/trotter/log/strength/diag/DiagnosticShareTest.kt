@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import cloud.trotter.log.strength.BuildConfig
 import androidx.core.content.FileProvider
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
@@ -38,6 +39,9 @@ class DiagnosticShareTest {
         val send = requireNotNull(chooser.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java))
         assertEquals(Intent.ACTION_SEND, send.action)
         assertEquals("text/plain", send.type)
+        assertEquals(listOf("support@trotter.cloud"), send.getStringArrayExtra(Intent.EXTRA_EMAIL)?.toList())
+        assertEquals("exercise.log ${BuildConfig.VERSION_NAME} problem report", send.getStringExtra(Intent.EXTRA_SUBJECT))
+        assertEquals("What happened, and roughly when?", send.getStringExtra(Intent.EXTRA_TEXT))
         assertTrue(send.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
         assertFalse(send.flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION != 0)
         val uri = requireNotNull(send.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java))

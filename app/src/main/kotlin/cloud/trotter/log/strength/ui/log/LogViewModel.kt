@@ -1,5 +1,6 @@
 package cloud.trotter.log.strength.ui.log
 
+import cloud.trotter.log.strength.domain.diag.DiagLog
 import android.content.Intent
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.lifecycle.SavedStateHandle
@@ -123,6 +124,7 @@ class LogViewModel @Inject constructor(
     private val plans: PlanRepository,
     private val catalog: CatalogRepository,
     tracker: TrackerRepository,
+    private val diag: DiagLog = DiagLog.None,
 ) : ViewModel() {
 
     private val expandedSessionId: StateFlow<Long?> = savedState.getStateFlow(KEY_EXPANDED, null)
@@ -524,7 +526,7 @@ class LogViewModel @Inject constructor(
                         latestWeightLb = healthReader.latestBodyweightLb(),
                     )
                 }
-            }.getOrDefault(HealthData())
+            }.onFailure { diag.error("health.refresh", it) }.getOrDefault(HealthData())
         }
     }
 

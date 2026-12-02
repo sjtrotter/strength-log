@@ -1,5 +1,6 @@
 package cloud.trotter.log.strength.sync
 
+import cloud.trotter.log.strength.domain.diag.DiagLog
 import cloud.trotter.log.strength.data.HistoryRepository
 import cloud.trotter.log.strength.data.TrackerRepository
 import cloud.trotter.log.strength.data.db.entity.CardioSessionEntity
@@ -17,6 +18,7 @@ class CardioDeltaApplier(
     private val ackLog: CardioAckLog,
     private val sessionPublisher: SessionPublisher,
     private val historyRepository: HistoryRepository,
+    private val diag: DiagLog = DiagLog.None,
 ) {
     enum class Outcome { APPLIED, DUPLICATE, INVALID }
     private val lock = Mutex()
@@ -34,7 +36,8 @@ class CardioDeltaApplier(
      * a plan and never advances a rotation.
      */
     suspend fun apply(delta: CardioDelta): Outcome = lock.withLock {
-        val sets = runCatching { delta.sets.map { it.toDomain() } }.getOrNull()
+        val sets = runCatching { delta.sets.map { it.toDomain() } }
+            .onFailure { diag.error("wear.cardio_sets", it) }.getOrNull()
         if (sets == null || (delta.activity != null && CardioActivity.entries.none { it.name == delta.activity }) ||
             delta.dayId.isBlank() || delta.label.isBlank() || delta.label.length > TrackerRepository.CARDIO_LABEL_MAX_LENGTH || delta.stamp <= 0L ||
             delta.startedAt < 0L || delta.completedAt <= delta.startedAt ||

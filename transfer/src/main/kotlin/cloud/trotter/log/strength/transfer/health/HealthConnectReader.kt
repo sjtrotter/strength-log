@@ -1,5 +1,6 @@
 package cloud.trotter.log.strength.transfer.health
 
+import cloud.trotter.log.strength.domain.diag.DiagLog
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.health.connect.client.PermissionController
 import androidx.health.connect.client.records.ExerciseSessionRecord
@@ -27,6 +28,7 @@ import java.time.temporal.ChronoUnit
 open class HealthConnectReader(
     private val clientProvider: HealthConnectClientProvider,
     private val ownPackageName: String,
+    private val diag: DiagLog = DiagLog.None,
 ) {
 
     /**
@@ -36,7 +38,8 @@ open class HealthConnectReader(
      * no androidx.health reference of their own, neither to construct one nor to
      * subclass it.
      */
-    constructor(ownPackageName: String = "unavailable") : this(HealthConnectClientProvider { null }, ownPackageName)
+    constructor(ownPackageName: String = "unavailable", diag: DiagLog = DiagLog.None) :
+        this(HealthConnectClientProvider { null }, ownPackageName, diag)
 
     /** Everything the app may ask for, for the lazy one-shot permission request. */
     val requestedPermissions: Set<String> get() = HealthConnectPermissions.ALL
@@ -49,7 +52,7 @@ open class HealthConnectReader(
 
     /** True when a Health Connect provider is installed and usable. Any provider
      *  exception (e.g. a throwing getSdkStatus) degrades to "unavailable" (A3). */
-    open fun isAvailable(): Boolean = runCatching { clientProvider.get() != null }.getOrDefault(false)
+    open fun isAvailable(): Boolean = runCatching { clientProvider.get() != null }.onFailure { diag.error("health.available", it) }.getOrDefault(false)
 
     // Report reads preserve provider failures so the snapshot can distinguish them from a denied grant.
     open fun availabilityForReport(): Boolean = clientProvider.get() != null
@@ -72,7 +75,7 @@ open class HealthConnectReader(
      *  user's to change at any moment, in another app. */
     private suspend fun grantedPermissions(): Set<String> =
         runCatching { client()?.permissionController?.getGrantedPermissions().orEmpty() }
-            .getOrDefault(emptySet())
+            .onFailure { diag.error("health.read_permissions", it) }.getOrDefault(emptySet())
 
     /**
      * Other apps' STRENGTH_TRAINING sessions from the last [LOOKBACK_DAYS] days,
@@ -80,7 +83,7 @@ open class HealthConnectReader(
      * provider is absent, or anything at all fails — the whole body, including
      * acquiring the client, is inside the swallow so nothing reaches the UI (A3).
      */
-    suspend fun externalWorkouts(): List<ExternalWorkout> = runCatching {
+    open suspend fun externalWorkouts(): List<ExternalWorkout> = runCatching {
         val client = client() ?: return@runCatching emptyList()
         if (HealthConnectPermissions.READ_EXERCISE !in grantedPermissions()) return@runCatching emptyList()
         val response = client.readRecords(
@@ -100,7 +103,9 @@ open class HealthConnectReader(
                     sourcePackage = it.metadata.dataOrigin.packageName,
                 )
             }
-    }.getOrDefault(emptyList())
+    }.onFailure { diag.error("health.external_workouts", it) }.getOrDefault(emptyList()).also {
+        diag.log("hc_read_workouts", "count" to it.size)
+    }
 
     /**
      * The latest bodyweight in canonical pounds, or null when the read permission
@@ -120,7 +125,9 @@ open class HealthConnectReader(
             ),
         )
         response.records.firstOrNull()?.weight?.inPounds
-    }.getOrNull()
+    }.onFailure { diag.error("health.bodyweight", it) }.getOrNull().also {
+        diag.log("hc_read_weight", "found" to (it != null), "w_lb" to it)
+    }
 
     private fun client() = clientProvider.get()
 

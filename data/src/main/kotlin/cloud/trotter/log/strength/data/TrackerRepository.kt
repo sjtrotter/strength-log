@@ -1,5 +1,6 @@
 package cloud.trotter.log.strength.data
 
+import cloud.trotter.log.strength.domain.diag.DiagLog
 import cloud.trotter.log.strength.data.mapping.withSides
 import androidx.room.withTransaction
 import cloud.trotter.log.strength.data.serialization.TestGoalJson
@@ -156,6 +157,7 @@ class TrackerRepository(
     val plans: PlanRepository = PlanRepository(db, settings, clock, mintRunId, programDao, sessionDao),
     val catalog: CatalogRepository = CatalogRepository(customExerciseDao),
     val history: HistoryRepository = HistoryRepository(db, settings, plans, sessionDao, customExerciseDao),
+    private val diag: DiagLog = DiagLog.None,
 ) {
 
     /** The zone every local sprint and ladder date uses; Start and Finish read the same one. */
@@ -168,6 +170,24 @@ class TrackerRepository(
     private val cardioSetResultDao = db.cardioSetResultDao()
     private val planDao = db.planDao()
     private val runDao = db.runDao()
+
+    private class PendingDiagnostics : DiagLog {
+        private val lines = mutableListOf<(DiagLog) -> Unit>()
+        override fun log(kind: String, vararg fields: Pair<String, Any?>) {
+            lines += { it.log(kind, *fields) }
+        }
+        override fun error(where: String, error: Throwable) {
+            lines += { it.error(where, error) }
+        }
+        fun emit(diag: DiagLog) = lines.forEach { it(diag) }
+    }
+
+    private suspend fun <T> withDiagnostics(block: suspend (DiagLog) -> T): T {
+        val pending = PendingDiagnostics()
+        val result = db.withTransaction { block(pending) }
+        pending.emit(diag)
+        return result
+    }
 
     // --- program -------------------------------------------------------------
 
@@ -467,15 +487,18 @@ class TrackerRepository(
         newExerciseId: String,
     ): Boolean {
         val unit = settings.unitFlow.first()
-        return db.withTransaction {
+        return withDiagnostics { events ->
             val catalog = this.catalog.snapshot()
-            val row = programDao.exercise(programExerciseId) ?: return@withTransaction false
-            if (row.dayId != dayId) return@withTransaction false
+            val row = programDao.exercise(programExerciseId) ?: return@withDiagnostics false
+            if (row.dayId != dayId) return@withDiagnostics false
             if (newExerciseId == row.exerciseId) {
                 clearSlotSkipState(row.planId, dayId, row.id)
                 val run = runDao.openRun()?.takeIf { it.planId == row.planId && it.dayId == dayId }
-                    ?: return@withTransaction true
-                return@withTransaction swapInRun(run.id, row.id, Slot.MAIN, newExerciseId, unit, catalog)
+                    ?: return@withDiagnostics true
+                return@withDiagnostics swapInRun(run.id, row.id, Slot.MAIN, newExerciseId, unit, catalog).let {
+                    it.lines.emit(events)
+                    it.applied
+                }
             }
             swapInPlan(row.planId, row.dayId, row.id, newExerciseId, unit, catalog)
             true
@@ -653,9 +676,9 @@ class TrackerRepository(
     suspend fun setSupersetPartner(dayId: String, programExerciseId: Long, partnerExerciseId: String) {
         val unit = settings.unitFlow.first()
         val catalog = this.catalog.snapshot()
-        db.withTransaction {
-            val row = programDao.exercise(programExerciseId) ?: return@withTransaction
-            if (row.dayId != dayId) return@withTransaction
+        val changed = db.withTransaction {
+            val row = programDao.exercise(programExerciseId) ?: return@withTransaction false
+            if (row.dayId != dayId) return@withTransaction false
             val planId = row.planId
             clearSlotSkipState(planId, dayId, row.id)
             retireActiveTrack(planId, dayId, row.id, Slot.SS)
@@ -669,21 +692,25 @@ class TrackerRepository(
                 if (replacementRule != null) programDao.setPartnerRule(row.id,
                     SlotRuleJson.encode(replacementRule.copy(nextTime = SlotRuleJson.decode(row.partnerRuleJson)?.nextTime)))
             }
+            true
         }
+        diag.log("superset_partner", "pe" to programExerciseId, "ex" to partnerExerciseId, "result" to changed)
     }
 
     /** Drops the slot's superset partner, its SS track and the partner's rule, leaving the MAIN
      *  track alone for the same reason [setSupersetPartner] does. */
     suspend fun removeSupersetPartner(dayId: String, programExerciseId: Long) {
-        db.withTransaction {
-            val row = programDao.exercise(programExerciseId) ?: return@withTransaction
-            if (row.dayId != dayId) return@withTransaction
+        val changed = db.withTransaction {
+            val row = programDao.exercise(programExerciseId) ?: return@withTransaction false
+            if (row.dayId != dayId) return@withTransaction false
             val planId = row.planId
             clearSlotSkipState(planId, dayId, row.id)
             retireActiveTrack(planId, dayId, row.id, Slot.SS)
             programDao.setSupersetExerciseId(row.id, null)
             programDao.deleteLogForSlot(planId, dayId, row.id, Slot.SS)
+            true
         }
+        diag.log("remove_superset_partner", "pe" to programExerciseId, "result" to changed)
     }
 
     /** Rebuilds one day of a setup plan through [Planner.day]; its rows seed lazily.
@@ -930,7 +957,7 @@ class TrackerRepository(
         }
         val ownerId = session.planId
         val unit = settings.unitFlow.first()
-        return db.withTransaction {
+        return withDiagnostics { events ->
             // Read the cursor in the same transaction as the log and guarded advance.
             val plan = ownerId?.let { planDao.plan(it) }
             val stamped = if (session.planId == null || plan != null) {
@@ -940,7 +967,7 @@ class TrackerRepository(
             }
             // The phone can retry after process death between commit and saved-state acknowledgement.
             if (sets.isNotEmpty()) {
-                cardioSessionDao.forRun(stamped.dayId, stamped.startedAt)?.let { return@withTransaction it.id }
+                cardioSessionDao.forRun(stamped.dayId, stamped.startedAt)?.let { return@withDiagnostics it.id }
             }
             if (plan != null) {
                 sessionDao.clearProgressionUndoBefore(plan.id, stamped.startedAt)
@@ -959,7 +986,7 @@ class TrackerRepository(
                 appendSprintAttempts(it)
             }
             if (finishDay && plan != null && stamped.dayId != null) {
-                val counters = afterDay(plan, stamped.dayId, reactive = false, finishedAt = stamped.completedAt, unit = unit)
+                val counters = afterDay(plan, stamped.dayId, reactive = false, finishedAt = stamped.completedAt, unit = unit, events = events)
                 counters?.let {
                     val entry = requireNotNull(cardioSessionDao.byId(id))
                     val undo = CardioUndoJson.decode(entry.progressionUndoJson) ?: CardioUndoDto()
@@ -1277,17 +1304,21 @@ class TrackerRepository(
         plans.ensurePlanSettingsMigrated()
         val profile = settings.lifterProfileFlow.first()
         val unit = settings.unitFlow.first()
-        return db.withTransaction {
+        return withDiagnostics { events ->
             val plan = planDao.plan(planId)
             val olderAdult = olderAdult(plan, profile)
             val catalog = this.catalog.snapshot()
-            startRun(planId, dayId, unit, catalog, olderAdult, lighter)
+            startRun(planId, dayId, unit, catalog, olderAdult, lighter, events).also { result ->
+                events.log("run_start", "plan" to planId, "day" to dayId,
+                    "tracks" to runDao.openRun()?.takeIf { it.planId == planId && it.dayId == dayId }?.let { runDao.tracks(it.id).size },
+                    "lighter" to lighter, "result" to result.javaClass.simpleName)
+            }
         }
     }
 
     /** Runs inside a transaction and takes unit and catalog from the caller. */
     private suspend fun startRun(
-        planId: Long, dayId: String, unit: WeightUnit, catalog: ExerciseCatalog, olderAdult: Boolean, lighter: Boolean = false,
+        planId: Long, dayId: String, unit: WeightUnit, catalog: ExerciseCatalog, olderAdult: Boolean, lighter: Boolean = false, events: DiagLog,
     ): RunStartResult {
         val open = runDao.openRun()
         if (open != null) {
@@ -1302,7 +1333,7 @@ class TrackerRepository(
         val day = programDao.day(planId, dayId) ?: return RunStartResult.NoStrengthSlots
         if (programDao.exercisesForDay(planId, dayId).isEmpty()) return RunStartResult.NoStrengthSlots
         val seeds = seedPlan(day, null, unit, catalog)
-        insertStarted(day, seeds, initialRunTracks(day, seeds, unit, catalog, olderAdult, lighter))
+        insertStarted(day, seeds, initialRunTracks(day, seeds, unit, catalog, olderAdult, lighter, events))
         return RunStartResult.Started(day.nextRunId)
     }
 
@@ -1318,35 +1349,35 @@ class TrackerRepository(
         plans.ensurePlanSettingsMigrated()
         val profile = settings.lifterProfileFlow.first()
         val unit = settings.unitFlow.first()
-        return db.withTransaction {
+        return withDiagnostics { events ->
             val plan = planDao.plan(planId)
             val olderAdult = olderAdult(plan, profile)
             val catalog = this.catalog.snapshot()
             val row = programDao.exercise(programExerciseId)
                 ?.takeIf { it.planId == planId && it.dayId == dayId }
-                ?: return@withTransaction ExerciseSwapResult.REJECTED
+                ?: return@withDiagnostics ExerciseSwapResult.REJECTED
             val open = runDao.openRun()
             val ownRun = open?.takeIf { it.planId == planId && it.dayId == dayId }
             if (runId != null && (open != null && ownRun?.id != runId ||
                     (open == null && programDao.day(planId, dayId)?.nextRunId != runId))) {
-                return@withTransaction ExerciseSwapResult.REJECTED
+                return@withDiagnostics ExerciseSwapResult.REJECTED
             }
             val active = ownRun?.let { run -> runDao.tracks(run.id).firstOrNull {
                 it.programExerciseId == row.id && it.slot == Slot.MAIN && !it.retired
             } }
             if ((active?.exerciseId ?: row.exerciseId) == newExerciseId) {
-                return@withTransaction ExerciseSwapResult.ALREADY_THERE
+                return@withDiagnostics ExerciseSwapResult.ALREADY_THERE
             }
-            if (!allowChange) return@withTransaction ExerciseSwapResult.REJECTED
+            if (!allowChange) return@withDiagnostics ExerciseSwapResult.REJECTED
             val applied = if (runId == null && newExerciseId != row.exerciseId) {
                 swapInPlan(planId, dayId, programExerciseId, newExerciseId, unit, catalog)
                 true
             } else {
-                val targetRunId = runId ?: ownRun?.id ?: return@withTransaction ExerciseSwapResult.ALREADY_THERE
-                swapInDraftOrRun(targetRunId, programExerciseId, Slot.MAIN, newExerciseId, unit, catalog, olderAdult)
+                val targetRunId = runId ?: ownRun?.id ?: return@withDiagnostics ExerciseSwapResult.ALREADY_THERE
+                swapInDraftOrRun(targetRunId, programExerciseId, Slot.MAIN, newExerciseId, unit, catalog, olderAdult, events = events)
             }
             if (applied) ExerciseSwapResult.CHANGED else ExerciseSwapResult.REJECTED
-        }
+        }.also { diag.log("swap", "pe" to programExerciseId, "ex" to newExerciseId, "result" to it) }
     }
 
     private fun List<RunTrackEntity>.slotSkipped(programExerciseId: Long, slot: String): Boolean =
@@ -1360,7 +1391,9 @@ class TrackerRepository(
         if (slot != Slot.MAIN && slot != Slot.SS) return RunWriteResult.Rejected
         if (slot == Slot.SS && expectedPartnerId == null) return RunWriteResult.Rejected
         return dropSupersetHalf(planId, dayId, programExerciseId,
-            if (slot == Slot.SS) Slot.MAIN else Slot.SS, expectedMainId, expectedPartnerId)
+            if (slot == Slot.SS) Slot.MAIN else Slot.SS, expectedMainId, expectedPartnerId).also {
+            diag.log("skip", "pe" to programExerciseId, "slot" to slot, "ex" to expectedMainId, "partner" to expectedPartnerId, "result" to it.javaClass.simpleName)
+        }
     }
 
     suspend fun dropSupersetHalf(
@@ -1375,38 +1408,38 @@ class TrackerRepository(
         plans.ensurePlanSettingsMigrated()
         val profile = settings.lifterProfileFlow.first()
         val unit = settings.unitFlow.first()
-        return db.withTransaction {
+        return withDiagnostics { events ->
             val plan = planDao.plan(planId)
             val olderAdult = olderAdult(plan, profile)
             val catalog = this.catalog.snapshot()
-            val day = programDao.day(planId, dayId) ?: return@withTransaction RunWriteResult.Rejected
+            val day = programDao.day(planId, dayId) ?: return@withDiagnostics RunWriteResult.Rejected
             val row = programDao.exercise(programExerciseId)
                 ?.takeIf { it.planId == planId && it.dayId == dayId }
-                ?: return@withTransaction RunWriteResult.Rejected
+                ?: return@withDiagnostics RunWriteResult.Rejected
             val open = runDao.openRun()
-            if (open != null && (open.planId != planId || open.dayId != dayId)) return@withTransaction RunWriteResult.Rejected
+            if (open != null && (open.planId != planId || open.dayId != dayId)) return@withDiagnostics RunWriteResult.Rejected
             val runId = open?.id ?: day.nextRunId
             val tracks = if (open == null) {
-                initialRunTracks(day, seedPlan(day, null, unit, catalog), unit, catalog, olderAdult)
+                initialRunTracks(day, seedPlan(day, null, unit, catalog), unit, catalog, olderAdult, events = events)
             } else runDao.tracks(runId)
             val main = tracks.firstOrNull { it.programExerciseId == row.id && it.slot == Slot.MAIN && !it.retired }
-                ?: return@withTransaction RunWriteResult.Rejected
+                ?: return@withDiagnostics RunWriteResult.Rejected
             val partner = tracks.firstOrNull { it.programExerciseId == row.id && it.slot == Slot.SS && !it.retired }
             if (main.exerciseId != expectedMainId || partner?.exerciseId != expectedPartnerId) {
-                return@withTransaction RunWriteResult.Rejected
+                return@withDiagnostics RunWriteResult.Rejected
             }
             if (partner == null) {
-                if (keep != Slot.SS) return@withTransaction RunWriteResult.Rejected
+                if (keep != Slot.SS) return@withDiagnostics RunWriteResult.Rejected
                 if (programDao.exercisesForDay(planId, dayId).none {
                         it.id != row.id && !tracks.slotSkipped(it.id, Slot.MAIN)
-                    }) return@withTransaction RunWriteResult.Rejected
+                    }) return@withDiagnostics RunWriteResult.Rejected
                 if (open == null) insertDraft(day, tracks)
                 val capturedMain = runDao.tracks(runId).single { it.programExerciseId == row.id && it.slot == Slot.MAIN && !it.retired }
                 runDao.updateTrack(capturedMain.copy(retired = true, dropped = true, updatedAt = clock.millis()))
-                return@withTransaction RunWriteResult.InRun(runId, started = false)
+                return@withDiagnostics RunWriteResult.InRun(runId, started = false)
             }
             if (keep == Slot.SS && swapSeed(row, Slot.MAIN, partner.exerciseId, tracks, unit, catalog) == null) {
-                return@withTransaction RunWriteResult.Rejected
+                return@withDiagnostics RunWriteResult.Rejected
             }
             if (open == null) insertDraft(day, tracks)
             val capturedPartner = runDao.tracks(runId).first { it.programExerciseId == row.id && it.slot == Slot.SS && !it.retired }
@@ -1414,14 +1447,17 @@ class TrackerRepository(
             if (keep == Slot.SS) {
                 val capturedMain = runDao.tracks(runId).single { it.programExerciseId == row.id && it.slot == Slot.MAIN && !it.retired }
                 check(swapInRun(runId, row.id, Slot.MAIN, partner.exerciseId, unit, catalog,
-                    expectedExerciseId = main.exerciseId))
+                    expectedExerciseId = main.exerciseId).let {
+                    it.lines.emit(events)
+                    it.applied
+                })
                 // The track key cannot hold a second MAIN with the same exercise.
                 if (main.exerciseId != partner.exerciseId) {
                     runDao.updateTrack(capturedMain.copy(retired = true, dropped = true, updatedAt = clock.millis()))
                 }
             }
             RunWriteResult.InRun(runId, started = false)
-        }
+        }.also { diag.log("drop_superset_half", "pe" to programExerciseId, "keep" to keep, "ex" to expectedMainId, "partner" to expectedPartnerId, "result" to it.javaClass.simpleName) }
     }
 
     suspend fun restoreSkippedLift(runId: String, programExerciseId: Long): RunWriteResult {
@@ -1438,7 +1474,7 @@ class TrackerRepository(
             clearSlotSkipState(row.planId, row.dayId, row.id)
             seedRunTracks(day, runDao.tracks(runId), unit, catalog, restoringLift = row.id)
             RunWriteResult.InRun(runId, started = false)
-        }
+        }.also { diag.log("restore_skipped_lift", "run" to runId, "pe" to programExerciseId, "result" to it.javaClass.simpleName) }
     }
 
     /** Restores a single captured half while its remaining half still matches. */
@@ -1477,7 +1513,7 @@ class TrackerRepository(
                 partner.copy(retired = false, dropped = false, setsJson = SetJson.encodeSets(aligned.second), updatedAt = clock.millis()),
             ))
             RunWriteResult.InRun(runId, started = false)
-        }
+        }.also { diag.log("restore_skipped", "run" to runId, "pe" to programExerciseId, "slot" to slot, "result" to it.javaClass.simpleName) }
     }
 
     suspend fun swapInRun(
@@ -1490,36 +1526,40 @@ class TrackerRepository(
         plans.ensurePlanSettingsMigrated()
         val profile = settings.lifterProfileFlow.first()
         val unit = settings.unitFlow.first()
-        return db.withTransaction {
-            val row = programDao.exercise(programExerciseId) ?: return@withTransaction false
+        return withDiagnostics { events ->
+            val row = programDao.exercise(programExerciseId) ?: return@withDiagnostics false
             val plan = planDao.plan(row.planId)
             val olderAdult = olderAdult(plan, profile)
             val catalog = this.catalog.snapshot()
-            swapInDraftOrRun(runId, programExerciseId, slot, newExerciseId, unit, catalog, olderAdult, expectedExerciseId)
-        }
+            swapInDraftOrRun(runId, programExerciseId, slot, newExerciseId, unit, catalog, olderAdult, expectedExerciseId, events)
+        }.also { diag.log("swap", "run" to runId, "pe" to programExerciseId, "slot" to slot, "ex" to newExerciseId, "result" to it) }
     }
 
     /** [swapInRun] on the open row, or on a new draft when [runId] is the day's next run and no row is open
      *  (owner decision 1). A refused swap leaves no draft behind. Runs inside a transaction. */
     private suspend fun swapInDraftOrRun(
         runId: String, programExerciseId: Long, slot: String, newExerciseId: String,
-        unit: WeightUnit, catalog: ExerciseCatalog, olderAdult: Boolean, expectedExerciseId: String? = null,
+        unit: WeightUnit, catalog: ExerciseCatalog, olderAdult: Boolean, expectedExerciseId: String? = null, events: DiagLog,
     ): Boolean {
         val row = programDao.exercise(programExerciseId) ?: return false
         var inserted = false
         if (runDao.openRun() == null) {
             val day = programDao.day(row.planId, row.dayId)?.takeIf { it.nextRunId == runId } ?: return false
             if (swapSeed(row, slot, newExerciseId, emptyList(), unit, catalog) == null) return false
-            insertDraft(day, initialRunTracks(day, seedPlan(day, null, unit, catalog), unit, catalog, olderAdult))
+            insertDraft(day, initialRunTracks(day, seedPlan(day, null, unit, catalog), unit, catalog, olderAdult, events = events))
             inserted = true
         }
-        val applied = swapInRun(runId, programExerciseId, slot, newExerciseId, unit, catalog, expectedExerciseId)
+        val swapped = swapInRun(runId, programExerciseId, slot, newExerciseId, unit, catalog, expectedExerciseId)
+        swapped.lines.emit(events)
+        val applied = swapped.applied
         if (!applied && inserted) {
             runDao.deleteTracks(runId)
             runDao.deleteRun(runId)
         }
         return applied
     }
+
+    private class SwapResult(val applied: Boolean, val lines: PendingDiagnostics)
 
     /** Runs inside a transaction and takes unit and catalog from the caller. */
     private suspend fun swapInRun(
@@ -1530,8 +1570,8 @@ class TrackerRepository(
         unit: WeightUnit,
         catalog: ExerciseCatalog,
         expectedExerciseId: String? = null,
-    ): Boolean {
-        return db.withTransaction {
+    ): SwapResult {
+        val applied = db.withTransaction {
             val run = runDao.openRun()?.takeIf { it.id == runId } ?: return@withTransaction false
             val row = programDao.exercise(programExerciseId)
                 ?.takeIf { it.planId == run.planId && it.dayId == run.dayId } ?: return@withTransaction false
@@ -1568,6 +1608,27 @@ class TrackerRepository(
             writeRunTracks(listOfNotNull(replacement, alignedPartner?.takeIf { it != partner }))
             true
         }
+        val lines = PendingDiagnostics()
+        lines.log("swap_in_run", "pe" to programExerciseId, "slot" to slot, "ex" to newExerciseId, "result" to applied)
+        return SwapResult(applied, lines)
+    }
+
+    private fun logSetChanges(events: DiagLog, before: List<RunTrackEntity>, after: List<RunTrackEntity>, source: String?) {
+        for (track in after) {
+            val old = before.firstOrNull { it.sameKey(track) }?.let { SetJson.decodeSets(it.setsJson) }.orEmpty()
+            val rows = SetJson.decodeSets(track.setsJson)
+            for (index in 0 until maxOf(old.size, rows.size)) {
+                val set = rows.getOrNull(index)
+                if (set == old.getOrNull(index)) continue
+                val fields = mutableListOf<Pair<String, Any?>>("pe" to track.programExerciseId, "slot" to track.slot,
+                    "ex" to track.exerciseId, "idx" to index)
+                if (source != null) fields += "source" to source
+                if (set == null) fields += "removed" to true
+                else fields += listOf("kind" to set.kind, "w_lb" to set.weightLb, "reps" to set.reps,
+                    "s" to set.seconds, "rir" to set.rir, "done" to set.done)
+                events.log("set_write", *fields.toTypedArray(), "result" to "committed")
+            }
+        }
     }
 
     private suspend fun alignRunTracks(
@@ -1598,38 +1659,40 @@ class TrackerRepository(
         dayId: String,
         edits: List<TrackEdit>,
         startOnTick: Boolean = true,
+        source: String? = null,
     ): RunWriteResult {
         plans.ensurePlanSettingsMigrated()
         val profile = settings.lifterProfileFlow.first()
         val unit = settings.unitFlow.first()
-        return db.withTransaction {
-            if (runId.isBlank() || edits.isEmpty()) return@withTransaction RunWriteResult.Rejected
-            val day = programDao.day(planId, dayId) ?: return@withTransaction RunWriteResult.Rejected
+        return withDiagnostics { events ->
+            if (runId.isBlank() || edits.isEmpty()) return@withDiagnostics RunWriteResult.Rejected
+            val day = programDao.day(planId, dayId) ?: return@withDiagnostics RunWriteResult.Rejected
             val plan = planDao.plan(planId)
             val olderAdult = olderAdult(plan, profile)
             val catalog = this.catalog.snapshot()
             val open = runDao.openRun()
             if (open != null) {
-                if (open.id != runId || open.planId != planId || open.dayId != dayId) return@withTransaction RunWriteResult.Rejected
+                if (open.id != runId || open.planId != planId || open.dayId != dayId) return@withDiagnostics RunWriteResult.Rejected
                 val tracks = runDao.tracks(runId)
                 val resolved = resolveRunEdits(runId, day, tracks, edits,
                     seedPlan(day, tracks, unit, catalog), reopenRetired = true)
-                if (resolved.failure != null) return@withTransaction resolved.failure
-                if (open.draft && resolved.ticked && !startOnTick) return@withTransaction RunWriteResult.NeedsStart
+                if (resolved.failure != null) return@withDiagnostics resolved.failure
+                if (open.draft && resolved.ticked && !startOnTick) return@withDiagnostics RunWriteResult.NeedsStart
                 val starts = open.draft && resolved.ticked
                 if (starts) promote(open.id, day, unit, catalog)
                 writeRunTracks(resolved.tracks)
-                return@withTransaction RunWriteResult.InRun(runId, starts)
+                logSetChanges(events, tracks, resolved.tracks, source)
+                return@withDiagnostics RunWriteResult.InRun(runId, starts)
             }
-            if (day.nextRunId != runId) return@withTransaction RunWriteResult.Rejected
+            if (day.nextRunId != runId) return@withDiagnostics RunWriteResult.Rejected
             val seeds = seedPlan(day, null, unit, catalog)
-            val initial = initialRunTracks(day, seeds, unit, catalog, olderAdult)
+            val initial = initialRunTracks(day, seeds, unit, catalog, olderAdult, events = events)
             val resolved = resolveRunEdits(runId, day, initial, edits, seeds)
-            if (resolved.failure != null) return@withTransaction resolved.failure
+            if (resolved.failure != null) return@withDiagnostics resolved.failure
             if (resolved.tracks.all { edited -> initial.any { it.sameKey(edited) && it.setsJson == edited.setsJson } }) {
-                return@withTransaction RunWriteResult.Unchanged
+                return@withDiagnostics RunWriteResult.Unchanged
             }
-            if (resolved.ticked && !startOnTick) return@withTransaction RunWriteResult.NeedsStart
+            if (resolved.ticked && !startOnTick) return@withDiagnostics RunWriteResult.NeedsStart
             if (resolved.ticked) insertStarted(day, seeds, initial) else insertDraft(day, initial)
             val inserted = runDao.tracks(runId)
             writeRunTracks(resolved.tracks.map { edited ->
@@ -1638,6 +1701,7 @@ class TrackerRepository(
                 if (existing != null) edited.copy(id = existing.id) else edited.copy(id = runDao.insertTrack(edited),
                     setsJson = SetJson.encodeSets(SetJson.decodeSets(edited.setsJson).mapIndexed { i, set -> set.copy(plannedIndex = i) }))
             })
+            logSetChanges(events, initial, runDao.tracks(runId), source)
             RunWriteResult.InRun(runId, resolved.ticked)
         }
     }
@@ -1657,19 +1721,19 @@ class TrackerRepository(
     ): RunWriteResult {
         val unit = settings.unitFlow.first()
         val catalog = this.catalog.snapshot()
-        return db.withTransaction {
+        return withDiagnostics { events ->
             val open = runDao.openRun()
             if (open?.id == runId) {
-                if (open.planId != planId || open.dayId != dayId) return@withTransaction RunWriteResult.Rejected
+                if (open.planId != planId || open.dayId != dayId) return@withDiagnostics RunWriteResult.Rejected
                 val track = runDao.tracks(runId).singleOrNull {
                     it.programExerciseId == programExerciseId && it.slot == slot && !it.retired
-                } ?: return@withTransaction RunWriteResult.Rejected
+                } ?: return@withDiagnostics RunWriteResult.Rejected
                 val rows = SetJson.decodeSets(track.setsJson)
-                if (rows.any { it.done }) return@withTransaction RunWriteResult.Unchanged
+                if (rows.any { it.done }) return@withDiagnostics RunWriteResult.Unchanged
                 val equipment = catalog.find(track.exerciseId)?.equipment.orEmpty()
                 val owner = programDao.exercise(programExerciseId)?.takeIf { it.exerciseIdFor(slot) == track.exerciseId }
-                val acceptance = owner?.let { acceptedOfferRows(planId, dayId, it, slot, rows, weightLb, unit, catalog) }
-                if (acceptance == OfferAcceptance.Stale) return@withTransaction RunWriteResult.Rejected
+                val acceptance = owner?.let { acceptedOfferRows(planId, dayId, it, slot, rows, weightLb, unit, catalog, events) }
+                if (acceptance == OfferAcceptance.Stale) return@withDiagnostics RunWriteResult.Rejected
                 val accepted = (acceptance as? OfferAcceptance.Applied)?.rows
                 val next = (accepted ?: WorkingRows.withWorkingWeight(rows, weightLb, unit, equipment))
                     .mapIndexed { i, row -> row.copy(plannedIndex = i) }
@@ -1688,24 +1752,24 @@ class TrackerRepository(
                         if (slot == Slot.MAIN) retie(owner, writtenRows, catalog)
                     }
                 }
-                return@withTransaction RunWriteResult.InRun(runId, false)
+                return@withDiagnostics RunWriteResult.InRun(runId, false)
             }
             if (open == null && programDao.day(planId, dayId)?.nextRunId == runId) {
                 val stored = programDao.logForSlot(planId, dayId, programExerciseId, slot)
-                    ?: return@withTransaction RunWriteResult.Rejected
+                    ?: return@withDiagnostics RunWriteResult.Rejected
                 val exercise = programDao.exercise(programExerciseId)?.exerciseIdFor(slot)
                 val equipment = exercise?.let { catalog.find(it)?.equipment }.orEmpty()
                 val rows = SetJson.decodeSets(stored.setsJson)
-                val acceptance = programDao.exercise(programExerciseId)?.let { acceptedOfferRows(planId, dayId, it, slot, rows, weightLb, unit, catalog) }
-                if (acceptance == OfferAcceptance.Stale) return@withTransaction RunWriteResult.Rejected
+                val acceptance = programDao.exercise(programExerciseId)?.let { acceptedOfferRows(planId, dayId, it, slot, rows, weightLb, unit, catalog, events) }
+                if (acceptance == OfferAcceptance.Stale) return@withDiagnostics RunWriteResult.Rejected
                 val accepted = (acceptance as? OfferAcceptance.Applied)?.rows
                 val writtenRows = accepted ?: WorkingRows.withWorkingWeight(rows, weightLb, unit, equipment)
                 programDao.upsertLog(logEntity(planId, dayId, programExerciseId, slot, writtenRows))
                 if (slot == Slot.MAIN) programDao.exercise(programExerciseId)?.let { retie(it, writtenRows, catalog) }
-                return@withTransaction RunWriteResult.WorkingValues
+                return@withDiagnostics RunWriteResult.WorkingValues
             }
             RunWriteResult.Rejected
-        }
+        }.also { diag.log("working_weight", "pe" to programExerciseId, "slot" to slot, "w_lb" to weightLb, "result" to it.javaClass.simpleName) }
     }
 
     private sealed interface OfferAcceptance {
@@ -1715,7 +1779,7 @@ class TrackerRepository(
 
     /** Reads only the newest archive; acceptance never rewrites its offer or an older session. */
     private suspend fun acceptedOfferRows(planId: Long, dayId: String, owner: ProgramExerciseEntity, name: String,
-                                         rows: List<LoggedSet>, weightLb: Double, unit: WeightUnit, catalog: ExerciseCatalog): OfferAcceptance? {
+                                         rows: List<LoggedSet>, weightLb: Double, unit: WeightUnit, catalog: ExerciseCatalog, events: DiagLog): OfferAcceptance? {
         if (owner.keepToPlan) return null
         val exerciseId = owner.exerciseIdFor(name) ?: return null
         val session = sessionDao.lastSessionForDay(planId, dayId) ?: return null
@@ -1745,7 +1809,7 @@ class TrackerRepository(
         setRuleFor(owner.id, name, SlotRuleJson.encode(current.copy(target = targetRule.target,
             state = current.state.copy(calibrating = targetRule.state.calibrating))))
         if (name == Slot.MAIN) {
-            val siblings = shareAcceptance(owner, source, sourceRule, target, targetRule)
+            val siblings = shareAcceptance(owner, source, sourceRule, target, targetRule, events)
             val planSlots = programDao.exercisesForPlan(planId)
             val steps = plans.planSettings(planId).loadSteps ?: LoadSteps.defaults(unit)
             val queue = ArrayDeque(listOf(owner to target) + siblings.map { it to target })
@@ -1753,7 +1817,7 @@ class TrackerRepository(
             while (queue.isNotEmpty()) {
                 val (leader, leaderRows) = queue.removeFirst()
                 val load = WorkingRows.workingWeight(leaderRows)?.takeIf { it > 0.0 } ?: continue
-                for (write in followerWrites(planSlots, leader, load, written, unit, catalog, steps)) {
+                for (write in followerWrites(planSlots, leader, load, written, unit, catalog, steps, events)) {
                     programDao.upsertLog(logEntity(write.slot.planId, write.slot.dayId, write.slot.id, Slot.MAIN, write.rows))
                     setRuleFor(write.slot.id, Slot.MAIN, write.encodedRule)
                     written.add(write.slot.id)
@@ -1771,7 +1835,7 @@ class TrackerRepository(
 
     /** Only siblings still holding the offer's source rows and target follow acceptance, in the caller's transaction. */
     private suspend fun shareAcceptance(owner: ProgramExerciseEntity, source: List<LoggedSet>, sourceRule: SlotRule,
-                                        target: List<LoggedSet>, targetRule: SlotRule): List<ProgramExerciseEntity> {
+                                        target: List<LoggedSet>, targetRule: SlotRule, events: DiagLog): List<ProgramExerciseEntity> {
         val siblings = mutableListOf<ProgramExerciseEntity>()
         val planAutomatic = planDao.plan(owner.planId)?.autoApply == true
         val performed = owner.toDomain()
@@ -1781,12 +1845,15 @@ class TrackerRepository(
             val rule = sibling.rule ?: continue
             if (!SharedProgression.shares(performed, sibling, planAutomatic) || rule.target != sourceRule.target) continue
             val stored = programDao.logForSlot(other.planId, other.dayId, other.id, Slot.MAIN) ?: continue
-            val rows = runCatching { SetJson.decodeSets(stored.setsJson) }.getOrNull() ?: continue
+            val rows = runCatching { SetJson.decodeSets(stored.setsJson) }.onFailure { events.error("progression.accept_rows", it) }.getOrNull() ?: continue
             if (!sameValues(rows, source)) continue
             val encoded = try {
                 SlotRuleJson.encode(rule.copy(target = targetRule.target,
                     state = rule.state.copy(calibrating = targetRule.state.calibrating)))
-            } catch (_: RuntimeException) { continue }
+            } catch (e: RuntimeException) {
+                events.error("progression.accept_rule", e)
+                continue
+            }
             programDao.upsertLog(logEntity(other.planId, other.dayId, other.id, Slot.MAIN, target))
             setRuleFor(other.id, Slot.MAIN, encoded)
             siblings.add(other)
@@ -1797,14 +1864,16 @@ class TrackerRepository(
     /** The bounded path for a delta that carries no run: an old watch. */
     suspend fun applyToOpenRun(
         planId: Long, dayId: String, editedAtMillis: Long, edits: List<TrackEdit>,
-    ): RunWriteResult = db.withTransaction {
-        val open = runDao.openRun()?.takeUnless { it.draft } ?: return@withTransaction RunWriteResult.Rejected
-        val day = programDao.day(planId, dayId) ?: return@withTransaction RunWriteResult.Rejected
+    ): RunWriteResult = withDiagnostics { events ->
+        val open = runDao.openRun()?.takeUnless { it.draft } ?: return@withDiagnostics RunWriteResult.Rejected
+        val day = programDao.day(planId, dayId) ?: return@withDiagnostics RunWriteResult.Rejected
         if (open.planId != planId || open.dayId != dayId || edits.isEmpty() ||
-            editedAtMillis <= (day.closedAt ?: Long.MIN_VALUE)) return@withTransaction RunWriteResult.Rejected
-        val resolved = resolveRunEdits(open.id, day, runDao.tracks(open.id), edits, emptyMap())
-        if (resolved.failure != null) return@withTransaction resolved.failure
+            editedAtMillis <= (day.closedAt ?: Long.MIN_VALUE)) return@withDiagnostics RunWriteResult.Rejected
+        val tracks = runDao.tracks(open.id)
+        val resolved = resolveRunEdits(open.id, day, tracks, edits, emptyMap())
+        if (resolved.failure != null) return@withDiagnostics resolved.failure
         writeRunTracks(resolved.tracks)
+        logSetChanges(events, tracks, resolved.tracks, "watch")
         RunWriteResult.InRun(open.id, false)
     }
 
@@ -1940,7 +2009,7 @@ class TrackerRepository(
     private class FollowerWrite(val slot: ProgramExerciseEntity, val rows: List<LoggedSet>, val encodedRule: String)
 
     private suspend fun followerWrites(planSlots: List<ProgramExerciseEntity>, source: ProgramExerciseEntity, loadLb: Double,
-                                       skip: Set<Long>, unit: WeightUnit, catalog: ExerciseCatalog, steps: LoadSteps): List<FollowerWrite> {
+                                       skip: Set<Long>, unit: WeightUnit, catalog: ExerciseCatalog, steps: LoadSteps, events: DiagLog): List<FollowerWrite> {
         val tracking = catalog.loadSourceTracking(source.exerciseId)
         if (sourceSlot(planSlots, source.dayId, source.exerciseId, tracking)?.id != source.id) return emptyList()
         val program = assemble(programDao.daysForPlan(source.planId), planSlots)
@@ -1951,12 +2020,15 @@ class TrackerRepository(
             val link = rule.loadSource?.takeIf { it.dayId == source.dayId } ?: return@mapNotNull null
             if (LoadFollowing.followedDay(program, other.dayId, follower, tracking) == null || LoadFollowing.held(rule)) return@mapNotNull null
             val stored = programDao.logForSlot(other.planId, other.dayId, other.id, Slot.MAIN) ?: return@mapNotNull null
-            val storedRows = runCatching { SetJson.decodeSets(stored.setsJson) }.getOrNull() ?: return@mapNotNull null
+            val storedRows = runCatching { SetJson.decodeSets(stored.setsJson) }.onFailure { events.error("progression.follower_rows", it) }.getOrNull() ?: return@mapNotNull null
             val derived = steps.nearest(link.ratio * loadLb, equipment, unit)
             if (derived == WorkingRows.workingWeight(storedRows)) return@mapNotNull null
             val (rows, moved) = LoadFollowing.atLoad(WorkingRows.cleared(storedRows), rule, derived, unit, equipment)
             val encoded = try { SlotRuleJson.encode(moved.copy(state = moved.state.copy(calibrating = false))) }
-                catch (_: RuntimeException) { return@mapNotNull null }
+                catch (e: RuntimeException) {
+                    events.error("progression.follower_rule", e)
+                    return@mapNotNull null
+                }
             FollowerWrite(other, rows, encoded)
         }
     }
@@ -1981,35 +2053,40 @@ class TrackerRepository(
         else -> null
     }
 
-    suspend fun editRule(programExerciseId: Long, slot: String, edit: RuleEdit): Unit = db.withTransaction {
-        require(slot == Slot.MAIN || slot == Slot.SS)
-        if (edit is RuleEdit.LoadSource) require(slot == Slot.MAIN)
-        val row = programDao.exercise(programExerciseId) ?: return@withTransaction
-        val rule = SlotRuleJson.decode(row.ruleJsonFor(slot)) ?: return@withTransaction
-        val updated = when (edit) {
-            is RuleEdit.NextTime -> {
-                val default = if (planDao.plan(row.planId)?.autoApply == true) NextTimeMode.AUTO else NextTimeMode.ASK
-                rule.copy(nextTime = edit.mode?.takeUnless { it == default })
+    suspend fun editRule(programExerciseId: Long, slot: String, edit: RuleEdit) {
+        val changed = db.withTransaction {
+            require(slot == Slot.MAIN || slot == Slot.SS)
+            if (edit is RuleEdit.LoadSource) require(slot == Slot.MAIN)
+            val row = programDao.exercise(programExerciseId) ?: return@withTransaction false
+            val rule = SlotRuleJson.decode(row.ruleJsonFor(slot)) ?: return@withTransaction false
+            val updated = when (edit) {
+                is RuleEdit.NextTime -> {
+                    val default = if (planDao.plan(row.planId)?.autoApply == true) NextTimeMode.AUTO else NextTimeMode.ASK
+                    rule.copy(nextTime = edit.mode?.takeUnless { it == default })
+                }
+                is RuleEdit.LoadSource -> rule.copy(loadSource = edit.dayId?.let { dayId ->
+                    val catalog = this.catalog.snapshot()
+                    val tracking = catalog.loadSourceTracking(row.exerciseId)
+                    val planSlots = programDao.exercisesForPlan(row.planId)
+                    val program = assemble(programDao.daysForPlan(row.planId), planSlots)
+                    if (dayId !in LoadFollowing.eligibleSources(program, row.dayId, row.toDomain(), tracking)) return@withTransaction false
+                    val source = sourceSlot(planSlots, dayId, row.exerciseId, tracking) ?: return@withTransaction false
+                    val sourceRule = SlotRuleJson.decode(source.ruleJson) ?: return@withTransaction false
+                    val own = currentLoad(row)
+                    val theirs = currentLoad(source)
+                    val ratio = LoadFollowing.ratio(rule, sourceRule, own, theirs)
+                        ?: return@withTransaction false
+                    LoadSource(dayId, ratio)
+                })
+                is RuleEdit.Rest -> rule.copy(restSeconds = edit.seconds)
+                is RuleEdit.RepsLeft -> rule.copy(rir = edit.value)
+                is RuleEdit.Increase -> rule.copy(incrementPct = edit.fraction)
             }
-            is RuleEdit.LoadSource -> rule.copy(loadSource = edit.dayId?.let { dayId ->
-                val catalog = this.catalog.snapshot()
-                val tracking = catalog.loadSourceTracking(row.exerciseId)
-                val planSlots = programDao.exercisesForPlan(row.planId)
-                val program = assemble(programDao.daysForPlan(row.planId), planSlots)
-                if (dayId !in LoadFollowing.eligibleSources(program, row.dayId, row.toDomain(), tracking)) return@withTransaction
-                val source = sourceSlot(planSlots, dayId, row.exerciseId, tracking) ?: return@withTransaction
-                val sourceRule = SlotRuleJson.decode(source.ruleJson) ?: return@withTransaction
-                val own = currentLoad(row)
-                val theirs = currentLoad(source)
-                val ratio = LoadFollowing.ratio(rule, sourceRule, own, theirs)
-                    ?: return@withTransaction
-                LoadSource(dayId, ratio)
-            })
-            is RuleEdit.Rest -> rule.copy(restSeconds = edit.seconds)
-            is RuleEdit.RepsLeft -> rule.copy(rir = edit.value)
-            is RuleEdit.Increase -> rule.copy(incrementPct = edit.fraction)
+            setRuleFor(row.id, slot, SlotRuleJson.encode(updated))
+            true
         }
-        setRuleFor(row.id, slot, SlotRuleJson.encode(updated))
+        diag.log("edit_rule", "pe" to programExerciseId, "slot" to slot, "edit" to edit.javaClass.simpleName,
+            "result" to if (changed) "ok" else "unchanged")
     }
 
     private fun SlotRule.preservingSettings(old: SlotRule?): SlotRule = if (old == null) this else copy(
@@ -2051,7 +2128,7 @@ class TrackerRepository(
     /** The tracks a run would open with now: each track's stored rows, else its seed, opened through [opened].
      *  Reads only Room; writes nothing. */
     private suspend fun initialRunTracks(day: ProgramDayEntity, seeds: Map<Pair<Long, String>, SlotSeeding.Seeded>,
-                                         unit: WeightUnit, catalog: ExerciseCatalog, olderAdult: Boolean, lighter: Boolean = false): List<RunTrackEntity> {
+                                         unit: WeightUnit, catalog: ExerciseCatalog, olderAdult: Boolean, lighter: Boolean = false, events: DiagLog = DiagLog.None): List<RunTrackEntity> {
         val tracks = mutableListOf<RunTrackEntity>()
         for (slot in programDao.exercisesForDay(day.planId, day.dayId)) {
             for (slotName in listOf(Slot.MAIN, Slot.SS)) {
@@ -2060,13 +2137,13 @@ class TrackerRepository(
                 tracks.add(runTrack(day.nextRunId, slot, slotName, exerciseId, base))
             }
         }
-        return opened(day, tracks, unit, catalog, olderAdult, lighter)
+        return opened(day, tracks, unit, catalog, olderAdult, lighter, events)
     }
 
     /** [tracks] with each eligible MAIN and SS track opened through [Progression.atStart] (spec W2b-2a decision 4
      *  as amended by W2b-3c decision 3: any start, stored or seeded; W2b-2b decision 8). Reads only Room. */
     private suspend fun opened(day: ProgramDayEntity, tracks: List<RunTrackEntity>, unit: WeightUnit,
-                               catalog: ExerciseCatalog, olderAdult: Boolean, lighter: Boolean = false): List<RunTrackEntity> {
+                               catalog: ExerciseCatalog, olderAdult: Boolean, lighter: Boolean = false, events: DiagLog): List<RunTrackEntity> {
         val plan = planDao.plan(day.planId) ?: return tracks
         val program = assemble(programDao.daysForPlan(day.planId), programDao.exercisesForPlan(day.planId))
         val training = program.rotationDays.filter { it.kind == ProgramDayKind.STRENGTH }
@@ -2093,7 +2170,8 @@ class TrackerRepository(
             val ctx = Progression.Context(unit, catalog.find(track.exerciseId)?.equipment.orEmpty().toSet(), steps, today, light = light)
             val opening = try {
                 Progression.atStart(rule, WorkingRows.cleared(SetJson.decodeSets(track.plannedJson)), last, expected, ctx, olderAdult = olderAdult, newLifter = newLifter)
-            } catch (_: RuntimeException) {
+            } catch (e: RuntimeException) {
+                events.error("progression.open", e)
                 // A malformed row must never block Start; the track opens as stored.
                 null
             } ?: return@map track
@@ -2277,21 +2355,21 @@ class TrackerRepository(
         val bodyweight = settings.lifterProfileFlow.first().bodyweightLb
         val unit = settings.unitFlow.first()
         val catalog = this.catalog.snapshot()
-        return db.withTransaction {
+        return withDiagnostics { events ->
             sessionDao.sessionByRunId(runId)?.let { session ->
                 val slots = session.planId?.let { programDao.exercisesForDay(it, session.dayId) }.orEmpty()
                     .map { ProgramSlot(it.id, it.position, it.toDomain()) }
                 val archived = ArchivedRun.of(session, sessionDao.setsForSession(session.id), slots)
-                return@withTransaction FinishedRun(session.id, archived.tracks, archived.slots)
+                return@withDiagnostics FinishedRun(session.id, archived.tracks, archived.slots)
             }
-            val run = runDao.openRun()?.takeIf { it.id == runId && !it.draft } ?: return@withTransaction null
+            val run = runDao.openRun()?.takeIf { it.id == runId && !it.draft } ?: return@withDiagnostics null
             val tracks = runDao.tracks(runId)
             val now = clock.millis()
             val day = run.planId?.let { planId -> run.dayId?.let { programDao.day(planId, it) } }
             val slots = day?.let { programDao.exercisesForDay(it.planId, it.dayId) }
                 .orEmpty().map { ProgramSlot(it.id, it.position, it.toDomain()) }
             val progressed = if (day != null && day.nextRunId == run.id) {
-                progress(day, tracks, unit, catalog, now).also {
+                progress(day, tracks, unit, catalog, now, events).also {
                     sessionDao.clearProgressionUndoBefore(day.planId, run.startedAt)
                     cardioSessionDao.clearProgressionUndoBefore(day.planId, run.startedAt)
                 }
@@ -2302,6 +2380,18 @@ class TrackerRepository(
                 if (progressed?.replanned != true) planDao.plan(day.planId)?.let { advanceRotation(it, day.dayId) }
                 programDao.closeDay(day.planId, day.dayId, mintRunId(), now)
             }
+            if (progressed != null) {
+                for (track in tracks) {
+                    val reason = progressed.reasons[track.id]
+                    val offer = progressed.offers[track.id]
+                    if (reason == null && offer == null) continue
+                    events.log("progression", "pe" to track.programExerciseId, "ex" to track.exerciseId,
+                        "reason" to reason, "offer" to if (offer == null) "none" else if (offer.toLb != offer.fromLb) "weight" else "rows",
+                        "w_lb_from" to offer?.fromLb, "w_lb_to" to offer?.toLb)
+                }
+            }
+            events.log("run_finish", "session" to sessionId, "done_sets" to tracks.sumOf { SetJson.decodeSets(it.setsJson).count { set -> set.done } },
+                "tracks" to tracks.size, "replanned" to (progressed?.replanned == true))
             runDao.deleteTracks(runId)
             runDao.deleteRun(runId)
             FinishedRun(sessionId, tracks.map { it.toRunTrack() }, slots)
@@ -2365,7 +2455,7 @@ class TrackerRepository(
 
     /** Runs inside Finish's transaction. All inputs come from Room or the caller's frozen settings. */
     private suspend fun progress(day: ProgramDayEntity, tracks: List<RunTrackEntity>, unit: WeightUnit,
-                                 catalog: ExerciseCatalog, now: Long): Progressed {
+                                 catalog: ExerciseCatalog, now: Long, events: DiagLog): Progressed {
         val logs = mutableListOf<UndoLogDto>()
         val rules = mutableListOf<UndoRuleDto>()
         val offers = mutableMapOf<Long, OfferDto>()
@@ -2412,7 +2502,7 @@ class TrackerRepository(
         val tracked = tracks.filter { it.slot == Slot.MAIN }.mapNotNullTo(mutableSetOf()) { it.programExerciseId }
         suspend fun followFrom(source: ProgramExerciseEntity, rows: List<LoggedSet>, origin: Long) {
             val load = WorkingRows.workingWeight(rows)?.takeIf { it > 0.0 } ?: return
-            for (write in followerWrites(planSlots, source, load, written + tracked, unit, catalog, steps)) {
+            for (write in followerWrites(planSlots, source, load, written + tracked, unit, catalog, steps, events)) {
                 if (write.slot.id in written) continue
                 writeLog(write.slot, Slot.MAIN, write.rows, from = origin, followed = true)
                 writeRule(write.slot, Slot.MAIN, requireNotNull(write.slot.ruleJson), write.encodedRule, from = origin)
@@ -2429,10 +2519,13 @@ class TrackerRepository(
                 val siblingRule = sibling.rule ?: continue
                 if (!SharedProgression.shares(performed, sibling, planAutomatic)) continue
                 val stored = programDao.logForSlot(day.planId, other.dayId, other.id, Slot.MAIN) ?: continue
-                val storedRows = runCatching { SetJson.decodeSets(stored.setsJson) }.getOrNull() ?: continue
+                val storedRows = runCatching { SetJson.decodeSets(stored.setsJson) }.onFailure { events.error("progression.shared_rows", it) }.getOrNull() ?: continue
                 if (storedRows.map { it.kind } != rows.map { it.kind }) continue
                 val encoded = try { SlotRuleJson.encode(SharedProgression.copied(siblingRule, rule)) }
-                    catch (_: RuntimeException) { continue }
+                    catch (e: RuntimeException) {
+                        events.error("progression.shared_rule", e)
+                        continue
+                    }
                 writeLog(other, Slot.MAIN, rows, from = source.id)
                 writeRule(other, Slot.MAIN, requireNotNull(other.ruleJson), encoded, from = source.id)
                 written.add(other.id)
@@ -2512,7 +2605,10 @@ class TrackerRepository(
                     state = outcome.rule.state.copy(calibrating = rule.state.calibrating))
                 Prepared(outcome, writtenRule, SlotRuleJson.encode(writtenRule),
                     if (outcome.reason == Reason.Followed) null else offerOf(outcome, if (opening == null) planned else WorkingRows.cleared(working), working, rule), applied)
-            } catch (_: RuntimeException) { null }
+            } catch (e: RuntimeException) {
+                events.error("progression.finish", e)
+                null
+            }
             if (prepared == null) {
                 writeLog(slot, track.slot, if (opening != null) WorkingRows.cleared(working) else WorkingRows.carried(planned, actual))
                 continue
@@ -2532,7 +2628,7 @@ class TrackerRepository(
         }
         val reactive = plan != null && plan.autoApply && plan.lightCycleRemaining == 0 && stalled &&
             stalledLifts(day.planId, today) >= 2
-        val planUndo = plan?.let { afterDay(it, day.dayId, reactive, now, unit) }
+        val planUndo = plan?.let { afterDay(it, day.dayId, reactive, now, unit, events) }
         val undo = if (logs.isEmpty() && rules.isEmpty() && planUndo == null) null
             else ProgressionUndoJson.encode(ProgressionUndoDto(logs, rules, planUndo))
         return Progressed(offers, undo, reasons, planUndo?.replan != null)
@@ -2545,11 +2641,11 @@ class TrackerRepository(
         program.rotationDays.filter { it.kind != ProgramDayKind.REST }
 
     private suspend fun afterDay(plan: PlanEntity, dayId: String, reactive: Boolean, finishedAt: Long,
-                                 unit: WeightUnit): UndoPlanDto? {
+                                 unit: WeightUnit, events: DiagLog): UndoPlanDto? {
         val counters = lightAfterDay(plan, dayId, reactive) ?: return null
         if (counters.afterCycles <= counters.beforeCycles) return counters
         val current = planDao.plan(plan.id) ?: return counters
-        val (next, recipe) = nextPhase(current, finishedAt, unit) ?: return counters
+        val (next, recipe) = nextPhase(current, finishedAt, unit, events) ?: return counters
         return if (current.autoApply) {
             val old = assemble(programDao.daysForPlan(current.id), programDao.exercisesForPlan(current.id))
             val due = Rotation.upNextAfter(old, current.suggestedDayId, dayId)
@@ -2558,7 +2654,7 @@ class TrackerRepository(
     }
 
     /** Called inside Finish's transaction, with settings frozen by its caller. */
-    private suspend fun nextPhase(plan: PlanEntity, finishedAt: Long, unit: WeightUnit): Pair<RunReplan.Replanned, String>? {
+    private suspend fun nextPhase(plan: PlanEntity, finishedAt: Long, unit: WeightUnit, events: DiagLog): Pair<RunReplan.Replanned, String>? {
         val planId = plan.id
         val answers = plan.setupAnswers(unit)?.takeIf {
             it.branch == PlanBranch.RUN || (it.branch == PlanBranch.BOTH && !it.both.sprint)
@@ -2574,7 +2670,9 @@ class TrackerRepository(
         val week = CardioHistory.lastWeek(log, finishedAt) ?: return null
         val next = runCatching {
             RunReplan.next(program, answers, phase, known, localEpochDay(finishedAt), week, history.secondsPerMetre)
-        }.getOrNull() ?: return null
+        }.onFailure { events.error("progression.replan", it) }.getOrNull().also {
+            events.log("replan", "outcome" to if (it == null) "none" else "ready")
+        } ?: return null
         return next to recipe
     }
 
@@ -2611,19 +2709,19 @@ class TrackerRepository(
     /** Accepts the Finish's phase offer from its log date and includes the merge in that Finish's Undo. */
     suspend fun acceptReplanOffer(sessionId: Long?, cardioSessionId: Long?): ReplanAccept {
         val unit = settings.unitFlow.first()
-        return db.withTransaction {
+        return withDiagnostics { events ->
             val strength = sessionId?.let { sessionDao.sessionById(it) }
             val cardio = cardioSessionId?.let { cardioSessionDao.byId(it) }
             val strengthUndo = ProgressionUndoJson.decode(strength?.progressionUndoJson)
             val cardioUndo = CardioUndoJson.decode(cardio?.progressionUndoJson)
             val fromStrength = strengthUndo?.plan?.replanOffer != null
             val counter = if (fromStrength) strengthUndo?.plan else cardioUndo?.plan
-            if (counter?.replanOffer == null) return@withTransaction ReplanAccept.Gone
-            val planId = (if (fromStrength) strength?.planId else cardio?.planId) ?: return@withTransaction ReplanAccept.Gone
-            if (runDao.openRun()?.planId == planId) return@withTransaction ReplanAccept.RunOpen
-            val plan = planDao.plan(planId) ?: return@withTransaction ReplanAccept.Gone
+            if (counter?.replanOffer == null) return@withDiagnostics ReplanAccept.Gone
+            val planId = (if (fromStrength) strength?.planId else cardio?.planId) ?: return@withDiagnostics ReplanAccept.Gone
+            if (runDao.openRun()?.planId == planId) return@withDiagnostics ReplanAccept.RunOpen
+            val plan = planDao.plan(planId) ?: return@withDiagnostics ReplanAccept.Gone
             val finishedAt = if (fromStrength) requireNotNull(strength).completedAt else requireNotNull(cardio).completedAt
-            val (next, recipe) = nextPhase(plan, finishedAt, unit) ?: return@withTransaction ReplanAccept.Waiting
+            val (next, recipe) = nextPhase(plan, finishedAt, unit, events) ?: return@withDiagnostics ReplanAccept.Waiting
             val updated = counter.copy(replan = writeReplan(plan, next, recipe, due = plan.suggestedDayId), replanOffer = null)
             if (fromStrength) {
                 sessionDao.updateProgression(requireNotNull(strength).id,
@@ -2633,7 +2731,7 @@ class TrackerRepository(
                     CardioUndoJson.encode(requireNotNull(cardioUndo).copy(plan = updated))))
             }
             ReplanAccept.Moved
-        }
+        }.also { diag.log("accept_replan", "session" to sessionId, "cardio_session" to cardioSessionId, "result" to it) }
     }
 
     private fun ProgramDayEntity.replanColumns() = UndoDayColumnsDto(kind, title, position,
@@ -2790,7 +2888,7 @@ class TrackerRepository(
             ladderKept -> UndoResult.UndoneLadderKept
             else -> UndoResult.Undone
         }
-    }
+    }.also { diag.log("undo_finish", "session" to sessionId, "cardio_session" to cardioSessionId, "result" to it) }
 
     private suspend fun dayOpen(planId: Long, dayId: String): Boolean =
         runDao.openRun()?.let { it.planId == planId && it.dayId == dayId } == true
@@ -2853,7 +2951,7 @@ class TrackerRepository(
         if (!rough) undo.roughLight?.let { swapCounters(planId, it, reverse = false) }
         sessionDao.updateProgression(sessionId, ProgressionUndoJson.encode(undo.copy(roughLight = roughLight)), rough)
         UndoResult.Undone
-    }
+    }.also { diag.log("rough_day", "session" to sessionId, "rough" to rough, "result" to it) }
 
     suspend fun sessionByRunId(runId: String): WorkoutSessionEntity? = sessionDao.sessionByRunId(runId)
 
@@ -2942,7 +3040,7 @@ class TrackerRepository(
         runDao.deleteTracks(runId)
         runDao.deleteRun(runId)
         true
-    }
+    }.also { diag.log("run_discard", "run" to runId, "draft_only" to draftOnly, "result" to it) }
 
     private suspend fun closeRemovedRun(planId: Long, dayIds: Set<String>, bodyweight: Double?, catalog: ExerciseCatalog) {
         val run = runDao.openRun()?.takeIf { it.planId == planId && it.dayId in dayIds } ?: return

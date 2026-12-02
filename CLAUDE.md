@@ -96,6 +96,8 @@ pinned spec numbers.
 
 ## Data principles
 
+- A new user action logs one diag event at its shared choke point, after the transaction commits, and a catch that ends an exception's life calls `diag.error`. Never log names, notes, free text, paths or locations.
+
 - **On-device is the source of truth.** Room + DataStore. No INTERNET permission
   in v1 (Health Connect is on-device IPC and does not break this).
 - **Write on every mutation, commit immediately.** The React prototype lost data

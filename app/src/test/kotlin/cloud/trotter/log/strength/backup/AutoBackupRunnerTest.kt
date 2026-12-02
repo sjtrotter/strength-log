@@ -37,7 +37,7 @@ class AutoBackupRunnerTest {
         settings.enableAutoBackup("content://tree/folder", "Folder")
         val documents = FakeDocuments()
         var bytes = "{\"schemaVersion\":4,\"run\":1}".toByteArray()
-        val runner = AutoBackupRunner(settings, { it.write(bytes) }, documents) { 10L }
+        val runner = AutoBackupRunner(settings, { it.write(bytes) }, documents, nowMillis = { 10L })
 
         assertEquals(AutoBackupRunResult.Success, runner.run())
         bytes = "{\"schemaVersion\":4,\"run\":2}".toByteArray()

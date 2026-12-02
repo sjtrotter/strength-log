@@ -1,5 +1,6 @@
 package cloud.trotter.log.strength.data
 
+import cloud.trotter.log.strength.domain.diag.DiagLog
 import android.database.sqlite.SQLiteException
 import androidx.room.withTransaction
 import cloud.trotter.log.strength.data.catalog.ExerciseCatalog
@@ -84,6 +85,7 @@ class PlanRepository(
     private val programDao: ProgramDao = db.programDao(),
     private val sessionDao: SessionDao = db.sessionDao(),
     private val planDao: PlanDao = db.planDao(),
+    private val diag: DiagLog = DiagLog.None,
 ) {
     private val restoreMarkerDao = db.restoreMarkerDao()
     private val customExerciseDao = db.customExerciseDao()
@@ -520,7 +522,8 @@ class PlanRepository(
             if (!slotsRuled) {
                 slotsRuled = try {
                     convertPlans()
-                } catch (_: SQLiteException) {
+                } catch (e: SQLiteException) {
+                    diag.error("plan.convert_slots", e)
                     // Keep plans readable after a rolled-back conversion; the next gate call retries.
                     false
                 }
@@ -794,9 +797,11 @@ class PlanRepository(
                 if (!converted) return false
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: SQLiteException) {
+            } catch (e: SQLiteException) {
+                diag.error("plan.convert_recipes", e)
                 retry = true
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                diag.error("plan.convert_recipes", e)
                 // Keep this plan's v1 recipe after rollback; the remaining plans and gated readers can proceed.
             }
         }

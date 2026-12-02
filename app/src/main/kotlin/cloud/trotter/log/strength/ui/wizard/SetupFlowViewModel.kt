@@ -1,5 +1,6 @@
 package cloud.trotter.log.strength.ui.wizard
 
+import cloud.trotter.log.strength.domain.diag.DiagLog
 import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
@@ -68,6 +69,7 @@ class SetupFlowViewModel @Inject constructor(
     @ApplicationScope private val appScope: CoroutineScope,
     private val deviceWeightUnitProvider: DeviceWeightUnitProvider,
     private val settings: SettingsStore,
+    private val diag: DiagLog = DiagLog.None,
 ) : ViewModel() {
     private object Keys {
         const val DRAFT = "setup_draft"
@@ -115,6 +117,9 @@ class SetupFlowViewModel @Inject constructor(
             previewAnswers = null
             preview.value = PlanPreviewUi.Loading
         }
+        val from = SetupFlowStateBuilder.currentStep(before)
+        val to = SetupFlowStateBuilder.currentStep(after)
+        if (from != to) diag.log("setup", "step" to "${from.name}->${to.name}")
         savedState[Keys.DRAFT] = SetupDraftJson.encode(after)
         previewTick.value += 1
     }
@@ -154,14 +159,28 @@ class SetupFlowViewModel @Inject constructor(
                             else SetupFlowStateBuilder.planPreview(repo.previewPlan(answers), answers)
                         previewAnswers = answers
                         preview.value = if (result is PlanPreviewUi.Ready) result.copy(name = planName(answers)) else result
+                        logPreview(answers, when (result) {
+                            is PlanPreviewUi.Ready -> "Ready"
+                            is PlanPreviewUi.NeedsLowerMain -> "NeedsLowerMain"
+                            else -> "Failed"
+                        })
                     } catch (e: CancellationException) {
                         throw e
-                    } catch (_: Exception) {
+                    } catch (e: Exception) {
+                        diag.error("setup.preview", e)
+                        logPreview(answers, "Failed", e)
                         preview.value = PlanPreviewUi.Failed
                     }
                 }
             }
         }
+    }
+
+    private fun logPreview(answers: SetupAnswers, outcome: String, error: Exception? = null) {
+        diag.log("setup_preview", "branch" to answers.branch, "goal" to if (answers.branch == PlanBranch.RUN) answers.run.goal else answers.goal,
+            "days" to answers.days, "minutes" to answers.minutes, "equipment_n" to answers.equipment.size,
+            "experience" to answers.experience, "test" to (answers.tests.isNotEmpty() || answers.lifts.isNotEmpty() || answers.run.goal == RunGoal.FITNESS_TEST),
+            "outcome" to outcome, "error" to error?.javaClass?.simpleName)
     }
 
     private suspend fun prefill(): SetupDraft {
@@ -304,16 +323,23 @@ class SetupFlowViewModel @Inject constructor(
             preview.value !is PlanPreviewUi.Ready || previewAnswers != answers) return
         finish.value = FinishProgress(inFlight = true)
         viewModelScope.launch {
+            var reused = false
             try {
                 backupService.withRestoreLock {
-                    if (firstRun.value && settings.wizardCompleteFlow.first()) return@withRestoreLock
+                    if (firstRun.value && settings.wizardCompleteFlow.first()) {
+                        reused = true
+                        return@withRestoreLock
+                    }
                     val remembered = savedState.get<Long>(Keys.CREATED_PLAN_ID)
                     val rememberedPlan = repo.plansFlow.first().firstOrNull { it.id == remembered }
                     // The decoder takes its unit from the caller; plan settings store only steps in lb.
                     val matches = rememberedPlan != null && rememberedPlan.setupAnswers(answers.unit) == answers && rememberedPlan.planSettings.goalsLb == goals &&
                         savedState.get<String>(Keys.CREATED_PLAN_UNIT) == answers.unit.name
                     val id = if (rememberedPlan != null && matches &&
-                        repo.planHasDays(rememberedPlan.id)) rememberedPlan.id else {
+                        repo.planHasDays(rememberedPlan.id)) {
+                        reused = true
+                        rememberedPlan.id
+                    } else {
                         repo.createPlannedPlan(planName(answers), answers, goals).also {
                             savedState[Keys.CREATED_PLAN_UNIT] = answers.unit.name
                             savedState[Keys.CREATED_PLAN_ID] = it
@@ -324,9 +350,14 @@ class SetupFlowViewModel @Inject constructor(
                     settings.setWizardComplete(true)
                 }
                 complete.value = true
+                diag.log("setup_finish", "reused" to reused, "outcome" to "ok")
             } catch (e: RestoreInterruption) {
+                diag.error("setup.finish", e)
+                diag.log("setup_finish", "reused" to reused, "outcome" to e.javaClass.simpleName)
                 finish.value = finish.value.copy(error = TransferErrorMessages.of(e))
             } catch (e: IOException) {
+                diag.error("setup.finish", e)
+                diag.log("setup_finish", "reused" to reused, "outcome" to e.javaClass.simpleName)
                 finish.value = finish.value.copy(error = UiText.FileAccessFailure(e.message))
             } finally {
                 finish.value = finish.value.copy(inFlight = false)
@@ -366,6 +397,7 @@ class SetupFlowViewModel @Inject constructor(
                             ?: throw IOException("no input stream for $uri")
                     }.await()
                 } catch (e: RestoreInterruption.CleanupPending) {
+                    diag.error("setup.restore", e)
                     note = TransferErrorMessages.of(e)
                 }
                 // Discard the retry id only once Room has been replaced.
@@ -378,16 +410,20 @@ class SetupFlowViewModel @Inject constructor(
                 }
                 restore.value = SetupRestoreState(error = note)
             } catch (e: BackupError) {
+                diag.error("setup.restore", e)
                 restore.value = SetupRestoreState(error = TransferErrorMessages.of(e))
             } catch (e: RestoreInterruption) {
+                diag.error("setup.restore", e)
                 when (e) {
                     is RestoreInterruption.SettingsPending, is RestoreInterruption.CleanupPending -> forgetCreatedPlan()
                     is RestoreInterruption.NotStarted -> Unit
                 }
                 restore.value = SetupRestoreState(error = TransferErrorMessages.of(e))
             } catch (e: IOException) {
+                diag.error("setup.restore", e)
                 restore.value = SetupRestoreState(error = UiText.FileAccessFailure(e.message))
-            } catch (_: SecurityException) {
+            } catch (e: SecurityException) {
+                diag.error("setup.restore", e)
                 // SAF grants can expire or be revoked after picking the file.
                 restore.value = SetupRestoreState(error = UiText.FilePermissionLost)
             }

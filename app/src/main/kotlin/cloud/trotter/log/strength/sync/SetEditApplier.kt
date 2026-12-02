@@ -114,7 +114,7 @@ class SetEditApplier(
         val result = if (runId == null) {
             repo.applyToOpenRun(planId, delta.dayId, delta.editedAtMillis, edits)
         } else {
-            repo.applyToRun(runId, planId, delta.dayId, edits)
+            repo.applyToRun(runId, planId, delta.dayId, edits, source = "watch")
         }
         return when (result) {
             is RunWriteResult.InRun -> Outcome.APPLIED

@@ -96,7 +96,7 @@ class HealthConnectPublisher(
                 }
             }
             allPublished
-        }
+        }.also { diag.log("hc_publish_cardio", "count" to cardioSessionIds.size, "outcome" to it) }
     }
 
     override suspend fun publishAll(sessionIds: List<Long>): Boolean {
@@ -107,7 +107,7 @@ class HealthConnectPublisher(
                 if (!publishSession(client, sessionId, withCalories)) allPublished = false
             }
             allPublished
-        }
+        }.also { diag.log("hc_publish_all", "count" to sessionIds.size, "outcome" to it) }
     }
 
     private suspend fun withExerciseClient(block: suspend (HealthConnectClient, Set<String>) -> Boolean): Boolean {
@@ -116,7 +116,10 @@ class HealthConnectPublisher(
         } catch (t: Throwable) {
             diag.error("health.client", t)
             null
-        } ?: return false
+        } ?: run {
+            diag.log("hc_write", "gate" to "unavailable")
+            return false
+        }
 
         // Read the grant on every publish: it is per-package and the user can
         // revoke it in the Health Connect app at any time.
@@ -124,9 +127,14 @@ class HealthConnectPublisher(
             client.permissionController.getGrantedPermissions()
         } catch (t: Throwable) {
             diag.error("health.permissions", t)
+            diag.log("hc_write", "gate" to "no_permission")
             return false
         }
-        if (HealthConnectPermissions.WRITE_EXERCISE !in granted) return false
+        if (HealthConnectPermissions.WRITE_EXERCISE !in granted) {
+            diag.log("hc_write", "gate" to "no_permission")
+            return false
+        }
+        diag.log("hc_write", "gate" to "ok")
         return block(client, granted)
     }
 
@@ -150,9 +158,11 @@ class HealthConnectPublisher(
                 clientRecordIdsList = listOf(CaloriesRecordMapper.clientRecordId(sessionId)),
             )
         }
+        diag.log("hc_write", "session" to sessionId, "event" to "delete", "outcome" to "ok")
         true
     } catch (t: Throwable) {
         diag.error("health.delete", t)
+        diag.log("hc_write", "session" to sessionId, "event" to "delete", "outcome" to "failed")
         false
     }
 
@@ -177,11 +187,13 @@ class HealthConnectPublisher(
             }
             client.insertRecords(records)
         }
+        diag.log("hc_write", "session" to sessionId, "outcome" to if (session != null && sets.any { it.done }) "written" else "empty")
         true
     } catch (t: Throwable) {
         // Degrade invisibly (A3): a workout the user already completed and
         // saved locally must never fail because of an optional export.
         diag.error("health.publish", t)
+        diag.log("hc_write", "session" to sessionId, "outcome" to "failed")
         false
     }
 }

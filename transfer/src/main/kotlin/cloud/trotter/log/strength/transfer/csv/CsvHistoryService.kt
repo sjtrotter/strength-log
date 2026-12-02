@@ -1,5 +1,7 @@
 package cloud.trotter.log.strength.transfer.csv
 
+import cloud.trotter.log.strength.domain.diag.DiagLog
+import kotlinx.coroutines.CancellationException
 import cloud.trotter.log.strength.data.HistoryRepository
 import cloud.trotter.log.strength.data.CatalogRepository
 import cloud.trotter.log.strength.domain.model.MovementPattern
@@ -18,9 +20,13 @@ import kotlinx.coroutines.flow.first
  * after the caller has let the user review and, if needed,
  * correct each unmatched exercise name's pattern (PLAN.md A2).
  */
-class CsvHistoryService(private val repository: HistoryRepository, private val catalog: CatalogRepository) {
+class CsvHistoryService(
+    private val repository: HistoryRepository,
+    private val catalog: CatalogRepository,
+    private val diag: DiagLog = DiagLog.None,
+) {
 
-    suspend fun exportTo(out: OutputStream) {
+    suspend fun exportTo(out: OutputStream) = transfer("csv_export") {
         val history = repository.exportSessionHistory()
         val csv = HistoryCsvWriter.export(
             history.sessions, history.sessionSets, history.unit, cardioSessions = history.cardioSessions,
@@ -28,15 +34,17 @@ class CsvHistoryService(private val repository: HistoryRepository, private val c
         )
         out.write(csv.toByteArray(Charsets.UTF_8))
         out.flush()
+        diag.log("csv_export", "outcome" to "ok", "rows" to (history.sessionSets.size + history.cardioSets.values.sumOf { it.size }),
+            "sessions" to (history.sessions.size + history.cardioSessions.size))
     }
 
     /** Parses and validates [input] end-to-end and returns the preview/confirm
      *  model. Throws a typed [CsvImportError] on any problem; nothing is
      *  written to the device by this call. */
-    suspend fun preview(input: InputStream): CsvImportPreview {
+    suspend fun preview(input: InputStream): CsvImportPreview = transfer("csv_preview") {
         val text = HistoryCsvReader.readCapped(input)
         val catalog = this.catalog.catalogFlow.first()
-        return HistoryCsvReader.preview(text, catalog)
+        HistoryCsvReader.preview(text, catalog).also { logPreview("csv_preview", it) }
     }
 
     /**
@@ -50,8 +58,25 @@ class CsvHistoryService(private val repository: HistoryRepository, private val c
      * Throws [CsvImportError.MissingApproval] — writing nothing — if
      * [approvedPatterns] doesn't cover every unmatched name.
      */
-    suspend fun commit(preview: CsvImportPreview, approvedPatterns: Map<String, MovementPattern> = emptyMap()) {
+    suspend fun commit(preview: CsvImportPreview, approvedPatterns: Map<String, MovementPattern> = emptyMap()) = transfer("csv_commit", preview) {
         val plan = CsvHistoryImporter.commit(preview, approvedPatterns, repository.exportSessionHistory())
         repository.importSessionHistory(plan.sessions, plan.newCustomExercises, plan.cardioSessions)
+        logPreview("csv_commit", preview)
+    }
+    private fun logPreview(kind: String, preview: CsvImportPreview) {
+        diag.log(kind, "outcome" to "ok", "rows" to (preview.sessions.sumOf { it.sets.size } + preview.cardioSessions.sumOf { it.sets.size }),
+            "sessions" to (preview.sessions.size + preview.cardioSessions.size), "unmatched" to preview.unmatchedNames.size)
+    }
+
+    private suspend fun <T> transfer(kind: String, preview: CsvImportPreview? = null, block: suspend () -> T): T = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        diag.log(kind, "outcome" to "failed", "error" to e.javaClass.simpleName,
+            "line" to (e as? CsvImportError.MalformedRow)?.line,
+            "unmatched" to preview?.unmatchedNames?.size, "sessions" to preview?.let { it.sessions.size + it.cardioSessions.size },
+            "rows" to preview?.let { it.sessions.sumOf { session -> session.sets.size } + it.cardioSessions.sumOf { session -> session.sets.size } })
+        throw e
     }
 }

@@ -1,5 +1,6 @@
 package cloud.trotter.log.strength.run
 
+import cloud.trotter.log.strength.domain.diag.DiagLog
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -19,6 +20,7 @@ import kotlinx.coroutines.flow.callbackFlow
 @Singleton
 open class FusedLocationSource @Inject constructor(
     @ApplicationContext private val context: Context,
+    private val diag: DiagLog = DiagLog.None,
 ) {
     open fun updates(): Flow<Fix> = callbackFlow {
         val client = LocationServices.getFusedLocationProviderClient(context)
@@ -34,7 +36,8 @@ open class FusedLocationSource @Inject constructor(
                     .setMinUpdateDistanceMeters(0f).build(),
                 ContextCompat.getMainExecutor(context), listener,
             ).addOnFailureListener { close(it) }
-        } catch (_: SecurityException) {
+        } catch (e: SecurityException) {
+            diag.error("run.fused_updates", e)
             close()
         }
         awaitClose { client.removeLocationUpdates(listener) }

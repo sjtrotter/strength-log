@@ -1,5 +1,6 @@
 package cloud.trotter.log.strength.data.prefs
 
+import cloud.trotter.log.strength.domain.diag.DiagLog
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
@@ -14,7 +15,10 @@ import kotlinx.coroutines.sync.withLock
  * its frequent writes never re-emit settings flows. Not carried by a backup; a
  * restore clears both pending writes and the file under the flush lock.
  */
-class CardioRunPrefs(private val dataStore: DataStore<Preferences>) {
+class CardioRunPrefs(
+    private val dataStore: DataStore<Preferences>,
+    private val diag: DiagLog = DiagLog.None,
+) {
     private val lock = Mutex()
     private val pending = LinkedHashMap<Pair<Long, String>, String?>()
 
@@ -56,7 +60,8 @@ class CardioRunPrefs(private val dataStore: DataStore<Preferences>) {
                     if (json == null) prefs.remove(key(address.first, address.second))
                     else prefs[key(address.first, address.second)] = json
                 }
-            } catch (_: IOException) {
+            } catch (e: IOException) {
+                diag.error("cardio.flush_prefs", e)
                 synchronized(pending) {
                     if (!pending.containsKey(address)) pending[address] = json
                 }

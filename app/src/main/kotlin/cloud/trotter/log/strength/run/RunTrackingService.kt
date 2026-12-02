@@ -27,13 +27,18 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.sample
 import kotlinx.coroutines.launch
 
-class ServiceTrackingForeground @Inject constructor(@ApplicationContext private val context: Context) : TrackingForeground {
+class ServiceTrackingForeground @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val diag: DiagLog = DiagLog.None,
+) : TrackingForeground {
     override fun start(): Boolean = try {
         ContextCompat.startForegroundService(context, Intent(context, RunTrackingService::class.java))
         true
-    } catch (_: IllegalStateException) {
+    } catch (e: IllegalStateException) {
+        diag.error("run.start_service", e)
         false
-    } catch (_: SecurityException) {
+    } catch (e: SecurityException) {
+        diag.error("run.start_service", e)
         false
     }
 
@@ -56,11 +61,13 @@ class RunTrackingService : Service() {
         try {
             ServiceCompat.startForeground(this, RunNotification.ID, notification.build(initial, setting = null),
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
-        } catch (_: IllegalStateException) {
+        } catch (e: IllegalStateException) {
+            diagLog.error("run.start_foreground", e)
             tracker.foregroundRefused()
             stopSelf()
             return START_NOT_STICKY
-        } catch (_: SecurityException) {
+        } catch (e: SecurityException) {
+            diagLog.error("run.start_foreground", e)
             tracker.foregroundRefused()
             stopSelf()
             return START_NOT_STICKY

@@ -1,5 +1,6 @@
 package cloud.trotter.log.strength.rest
 
+import cloud.trotter.log.strength.domain.diag.DiagLog
 import android.Manifest
 import android.app.Notification
 import android.app.AlarmManager
@@ -26,7 +27,10 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
-class PhoneRestRuntime @Inject constructor(@ApplicationContext private val context: Context) : RestRuntime {
+class PhoneRestRuntime @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val diag: DiagLog = DiagLog.None,
+) : RestRuntime {
     override val available = true
     private val alarms = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
     private var foreground = false
@@ -65,12 +69,15 @@ class PhoneRestRuntime @Inject constructor(@ApplicationContext private val conte
         completedDeadline = armedDeadline
         cancel()
         if (foreground) {
+            diag.log("rest_alert", "via" to "foreground_haptic")
             AppHaptics.timerEnd(context)
         } else if (Build.VERSION.SDK_INT < 33 ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
         ) {
+            diag.log("rest_alert", "via" to "notification_attempted")
             NotificationManagerCompat.from(context).notify(OVER_ID, overNotification())
         } else {
+            diag.log("rest_alert", "via" to "no_permission_haptic")
             AppHaptics.timerEnd(context, alarm = true)
         }
         return true

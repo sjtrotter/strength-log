@@ -1,5 +1,6 @@
 package cloud.trotter.log.strength.run
 
+import cloud.trotter.log.strength.domain.diag.DiagLog
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -19,6 +20,7 @@ import kotlinx.coroutines.flow.callbackFlow
 @Singleton
 open class PlatformLocationSource @Inject constructor(
     @ApplicationContext private val context: Context,
+    private val diag: DiagLog = DiagLog.None,
 ) : LocationSource {
     private val manager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
 
@@ -49,7 +51,8 @@ open class PlatformLocationSource @Inject constructor(
                     .setMinUpdateDistanceMeters(0f).build(),
                 ContextCompat.getMainExecutor(context), listener,
             )
-        } catch (_: SecurityException) {
+        } catch (e: SecurityException) {
+            diag.error("run.platform_updates", e)
             close()
         }
         awaitClose { LocationManagerCompat.removeUpdates(manager, listener) }

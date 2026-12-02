@@ -1,5 +1,6 @@
 package cloud.trotter.log.strength.rest
 
+import cloud.trotter.log.strength.domain.diag.DiagLog
 import cloud.trotter.log.strength.data.prefs.SettingsStore
 import cloud.trotter.log.strength.domain.standards.PhoneRest
 import cloud.trotter.log.strength.domain.standards.PhoneRestTimer
@@ -17,6 +18,7 @@ import kotlinx.coroutines.withContext
 class PhoneRestController @Inject constructor(
     private val settings: SettingsStore,
     private val runtime: RestRuntime,
+    private val diag: DiagLog = DiagLog.None,
 ) {
     private val lock = Mutex()
     private val lockedScope = Locked()
@@ -28,21 +30,23 @@ class PhoneRestController @Inject constructor(
     inner class Locked internal constructor() {
         suspend fun current(): PhoneRest? = state.first()
 
-        suspend fun start(rest: PhoneRest) {
+        suspend fun start(rest: PhoneRest, event: String = "start") {
             settings.setPhoneRest(rest)
             runtime.arm(rest)
+            diag.log("rest", "event" to event, "total_s" to rest.totalSeconds, "source" to "phone")
         }
 
-        suspend fun skip() {
+        suspend fun skip(event: String = "skip") {
             settings.setPhoneRest(null)
             runtime.cancel()
+            diag.log("rest", "event" to event, "total_s" to 0, "source" to "phone")
         }
     }
 
     suspend fun adjust(now: Long, seconds: Int) = locked {
         val rest = current() ?: return@locked
         val adjusted = PhoneRestTimer.adjust(rest, now, seconds)
-        if (adjusted == null) skip() else start(adjusted)
+        if (adjusted == null) skip("adjust") else start(adjusted, "adjust")
     }
 
     suspend fun skip() = locked { skip() }
@@ -59,7 +63,7 @@ class PhoneRestController @Inject constructor(
             if (rest == null || rest.deadlineEpochMillis != deadline || deadline > now()) {
                 false
             } else {
-                runtime.complete()
+                if (runtime.complete()) diag.log("rest", "event" to "expire", "total_s" to rest.totalSeconds, "source" to "foreground")
                 true
             }
         }
@@ -80,7 +84,7 @@ class PhoneRestController @Inject constructor(
         // An alarm already in flight may predate +15 s or a replacement rest.
         if (rest.deadlineEpochMillis > now()) return@locked
         if (!runtime.isForeground) runtime.arm(rest)
-        runtime.complete()
+        if (runtime.complete()) diag.log("rest", "event" to "expire", "total_s" to rest.totalSeconds, "source" to "alarm")
         if (!runtime.isForeground) settings.setPhoneRest(null)
     }
 

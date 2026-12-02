@@ -41,14 +41,15 @@ class StrengthLogWearListenerService : WearableListenerService() {
             // Swaps ride their own path so an older phone drops them by filter
             // rather than failing to decode them as a set edit.
             WearSyncPaths.EXERCISE_SWAP ->
-                receive("wear.swap", { SyncCodec.decodeSwap(event.data) }) { applier.apply(it) }
+                receive(WearSyncPaths.EXERCISE_SWAP, "swap", { SyncCodec.decodeSwap(event.data) }) { applier.apply(it) }
             WearSyncPaths.CARDIO ->
-                receive("wear.cardio", { SyncCodec.decodeCardio(event.data) }) { cardioApplier.apply(it) }
+                receive(WearSyncPaths.CARDIO, "cardio", { SyncCodec.decodeCardio(event.data) }) { cardioApplier.apply(it) }
         }
     }
 
     private fun receiveSetEdit(bytes: ByteArray) {
         val delta = try { SyncCodec.decodeDelta(bytes) } catch (e: Exception) {
+            diagLog.log("wear_in", "path" to WearSyncPaths.SET_EDIT, "decode" to "bad", "outcome" to "dropped")
             diagLog.error("wear.decode_set", e)
             return
         }
@@ -60,30 +61,37 @@ class StrengthLogWearListenerService : WearableListenerService() {
                     RemoteTick(delta.dayId, delta.programExerciseId, delta.setIndex)
                 } else null
                 syncStore.finishIncomingChange(tick)
+                diagLog.log("wear_in", "path" to WearSyncPaths.SET_EDIT, "decode" to "ok", "outcome" to outcome)
             }
         } catch (e: Exception) {
+            diagLog.log("wear_in", "path" to WearSyncPaths.SET_EDIT, "decode" to "ok", "outcome" to "failed")
             diagLog.error("wear.apply_set", e)
             runCatching { runBlocking { syncStore.finishIncomingChange(null) } }
+                .onFailure { diagLog.error("wear.finish_incoming", it) }
         }
     }
 
     /** Decode-then-apply with the robustness contract above: neither half may throw
      *  out of the callback, and a payload that fails either is logged and dropped. */
     private fun <T> receive(
-        where: String,
+        path: String,
+        operation: String,
         decode: () -> T,
-        apply: suspend (T) -> Any,
+        apply: suspend (T) -> Enum<*>,
     ) {
         val message = try {
             decode()
         } catch (e: Exception) {
-            diagLog.error("$where.decode", e)
+            diagLog.log("wear_in", "path" to path, "decode" to "bad", "outcome" to "dropped")
+            diagLog.error("wear.${operation}_decode", e)
             return
         }
         try {
-            runBlocking { apply(message) }
+            val outcome = runBlocking { apply(message) }
+            diagLog.log("wear_in", "path" to path, "decode" to "ok", "outcome" to outcome)
         } catch (e: Exception) {
-            diagLog.error("$where.apply", e)
+            diagLog.log("wear_in", "path" to path, "decode" to "ok", "outcome" to "failed")
+            diagLog.error("wear.${operation}_apply", e)
         }
     }
 }

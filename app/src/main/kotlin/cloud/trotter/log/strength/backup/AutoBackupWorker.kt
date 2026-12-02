@@ -1,5 +1,6 @@
 package cloud.trotter.log.strength.backup
 
+import cloud.trotter.log.strength.domain.diag.DiagLog
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
@@ -199,28 +200,39 @@ class AutoBackupRunner(
     private val exportBackup: suspend (OutputStream) -> Unit,
     private val documents: AutoBackupDocumentStore,
     private val nowMillis: () -> Long = System::currentTimeMillis,
+    private val diag: DiagLog = DiagLog.None,
 ) {
     suspend fun run(): AutoBackupRunResult {
         val preference = settings.autoBackupSettingsFlow.first()
         val treeUri = preference.treeUri
-        if (!preference.enabled || treeUri == null) return AutoBackupRunResult.Disabled
+        if (!preference.enabled || treeUri == null) {
+            diag.log("auto_backup", "result" to "Disabled")
+            return AutoBackupRunResult.Disabled
+        }
         return try {
             documents.replace(treeUri, AUTO_BACKUP_FILE_NAME, exportBackup)
             settings.recordAutoBackupSuccess(nowMillis())
+            diag.log("auto_backup", "result" to "Success")
             AutoBackupRunResult.Success
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: SecurityException) {
+        } catch (e: SecurityException) {
+            diag.error("backup.automatic", e)
             // The provider grant was revoked. Stop scheduling quietly; the next
             // Backup-screen visit explains the disabled state without a crash or
             // notification.
             settings.markAutoBackupPermissionLost()
+            diag.log("auto_backup", "result" to "Disabled", "cause" to e.javaClass.simpleName)
             AutoBackupRunResult.Disabled
-        } catch (_: AutoBackupFolderUnavailableException) {
+        } catch (e: AutoBackupFolderUnavailableException) {
+            diag.error("backup.automatic", e)
             settings.markAutoBackupPermissionLost()
+            diag.log("auto_backup", "result" to "Disabled", "cause" to e.javaClass.simpleName)
             AutoBackupRunResult.Disabled
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            diag.error("backup.automatic", e)
             settings.recordAutoBackupFailure()
+            diag.log("auto_backup", "result" to "Retry", "cause" to e.javaClass.simpleName)
             AutoBackupRunResult.Retry
         }
     }
@@ -232,6 +244,7 @@ class AutoBackupWorker(appContext: Context, params: WorkerParameters) : Coroutin
     interface Dependencies {
         fun settingsStore(): SettingsStore
         fun backupService(): BackupService
+        fun diagLog(): DiagLog
     }
 
     override suspend fun doWork(): Result {
@@ -240,10 +253,11 @@ class AutoBackupWorker(appContext: Context, params: WorkerParameters) : Coroutin
             dependencies.settingsStore(),
             dependencies.backupService()::exportTo,
             SafAutoBackupDocumentStore(applicationContext),
+            diag = dependencies.diagLog(),
         ).run()) {
             AutoBackupRunResult.Success -> Result.success()
             AutoBackupRunResult.Disabled -> {
-                AutoBackupScheduler.disable(applicationContext)
+                AutoBackupScheduler.disable(applicationContext, dependencies.diagLog())
                 Result.success()
             }
             AutoBackupRunResult.Retry -> Result.retry()
@@ -254,7 +268,7 @@ class AutoBackupWorker(appContext: Context, params: WorkerParameters) : Coroutin
 object AutoBackupScheduler {
     const val UNIQUE_WORK_NAME = "daily-saf-auto-backup"
 
-    fun enable(context: Context) {
+    fun enable(context: Context, diag: DiagLog = DiagLog.None) {
         val request = PeriodicWorkRequestBuilder<AutoBackupWorker>(
             AUTO_BACKUP_DAILY_HOURS.toLong(), TimeUnit.HOURS,
         )
@@ -266,9 +280,11 @@ object AutoBackupScheduler {
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(
             UNIQUE_WORK_NAME, ExistingPeriodicWorkPolicy.UPDATE, request,
         )
+        diag.log("auto_backup_schedule", "event" to "schedule")
     }
 
-    fun disable(context: Context) {
+    fun disable(context: Context, diag: DiagLog = DiagLog.None) {
         WorkManager.getInstance(context).cancelUniqueWork(UNIQUE_WORK_NAME)
+        diag.log("auto_backup_schedule", "event" to "cancel")
     }
 }

@@ -1,5 +1,6 @@
 package cloud.trotter.log.strength.di
 
+import cloud.trotter.log.strength.domain.diag.DiagLog
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -24,11 +25,11 @@ object TransferModule {
 
     @Provides
     @Singleton
-    fun backupService(repository: BackupRepository, journal: RestoreJournal): BackupService =
-        BackupService(repository, journal)
+    fun backupService(repository: BackupRepository, journal: RestoreJournal, diag: DiagLog): BackupService =
+        BackupService(repository, journal, diag = diag)
 
     @Provides
     @Singleton
-    fun csvHistoryService(repository: HistoryRepository, catalog: CatalogRepository): CsvHistoryService =
-        CsvHistoryService(repository, catalog = catalog)
+    fun csvHistoryService(repository: HistoryRepository, catalog: CatalogRepository, diag: DiagLog): CsvHistoryService =
+        CsvHistoryService(repository, catalog = catalog, diag = diag)
 }

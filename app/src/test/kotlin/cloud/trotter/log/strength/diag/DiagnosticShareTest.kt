@@ -41,7 +41,10 @@ class DiagnosticShareTest {
         assertEquals("text/plain", send.type)
         assertEquals(listOf("support@trotter.cloud"), send.getStringArrayExtra(Intent.EXTRA_EMAIL)?.toList())
         assertEquals("exercise.log ${BuildConfig.VERSION_NAME} problem report", send.getStringExtra(Intent.EXTRA_SUBJECT))
-        assertEquals("What happened, and roughly when?", send.getStringExtra(Intent.EXTRA_TEXT))
+        assertEquals(
+            "What happened?\n\nWhat were you doing or trying to do?\n\nWhat did you expect instead?\n\nRoughly when?\n",
+            send.getStringExtra(Intent.EXTRA_TEXT),
+        )
         assertTrue(send.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
         assertFalse(send.flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION != 0)
         val uri = requireNotNull(send.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java))

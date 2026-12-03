@@ -1600,7 +1600,7 @@
     <string name="test_training_run_ladder">run/walk ladder on %1$s</string>
     <string name="settings_diagnostics">Report a problem</string>
     <string name="diagnostics_share_subject">exercise.log %1$s problem report</string>
-    <string name="diagnostics_share_prompt">What happened, and roughly when?</string>
+    <string name="diagnostics_share_prompt">What happened?\n\nWhat were you doing or trying to do?\n\nWhat did you expect instead?\n\nRoughly when?\n</string>
     <string name="support_email" translatable="false">support@trotter.cloud</string>
     <string name="diagnostics_share_title">Diagnostic log</string>
 </resources>

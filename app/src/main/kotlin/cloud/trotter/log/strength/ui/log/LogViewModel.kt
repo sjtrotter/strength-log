@@ -80,6 +80,17 @@ data class CardioEditGps(val row: CardioSetResult, val prescribed: Boolean = fal
         is Measure.Time -> row.status == CardioSetStatus.FINISHED && row.elapsedSeconds >= end.seconds
         is Measure.Distance -> (row.metres ?: 0) >= end.metres
     }
+    fun preview(seconds: Int, metres: Int?): CardioEditGps? {
+        val edited = CardioEdit.apply(row, seconds, metres, null, prescribed = prescribed, distanceEdited = distanceEdited) ?: return null
+        return if (prescribed || row.estimatedReading()) copy(row = edited) else this
+    }
+    /** At equality, prescribed and estimated readings come from the totals, so a separate draft does not apply. */
+    fun readingApplies(seconds: Int, metres: Int?): Boolean {
+        val preview = preview(seconds, metres) ?: this
+        return preview.readingShown && !((prescribed || row.estimatedReading()) &&
+            (preview.row.spec.end as? Measure.Time)?.seconds == seconds)
+    }
+
     fun readingText(unit: DistanceUnit): String = storedReading?.let {
         if (row.spec.end is Measure.Time) unit.inputText(it) else formatCardioTime(it)
     }.orEmpty()
@@ -416,14 +427,19 @@ class LogViewModel @Inject constructor(
                 val completedAt = if (entry.measuresEditable) entry.completedAt else session.completedAt
                 if (!entry.valid(now, completedAt)) return@launch
                 val row = repo.cardioSetsFor(id).singleOrNull()
+                val prescribed = session.consoleJson?.let(ConsoleReadoutJson::decode)?.planned == true
+                val readingApplies = entry.measuresEditable && row?.let {
+                    CardioEditGps(it, prescribed, cardioEditDistanceTyped.value)
+                        .readingApplies(entry.seconds, entry.metres)
+                } == true
                 val unit = DistanceUnit.forActivity(distanceUnit.value, draft.activity)
                 val input = cardioEditReading.value?.takeIf {
-                    it.runId == "cardio:$id" && (it.unit == unit || row?.spec?.end is Measure.Distance)
+                    readingApplies && it.runId == "cardio:$id" && (it.unit == unit || row?.spec?.end is Measure.Distance)
                 }
                 val value = if (row == null || input == null || input.text.isBlank() || (!row.estimatedReading() && input.text == CardioEditGps(row).readingText(input.unit))) null
                     else CardioReadingEntry.value(row.spec.end, input.text, input.unit)
                 if (input != null && input.text.isNotBlank() && row != null && (row.estimatedReading() || input.text != CardioEditGps(row).readingText(input.unit)) && value == null) return@launch
-                if (row != null && entry.measuresEditable && CardioEdit.apply(row, entry.seconds, entry.metres, value, prescribed = session.consoleJson?.let(ConsoleReadoutJson::decode)?.planned == true,
+                if (row != null && entry.measuresEditable && CardioEdit.apply(row, entry.seconds, entry.metres, value, prescribed = prescribed,
                     distanceEdited = cardioEditDistanceTyped.value) == null) return@launch
                 repo.updateCardioSession(
                     id, draft.activity,

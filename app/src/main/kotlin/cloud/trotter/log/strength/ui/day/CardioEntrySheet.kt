@@ -93,13 +93,12 @@ internal fun CardioEntrySheet(
         }
         onChange(draft.copy(metresText = meters))
     }
-    val preview = gps?.let { CardioEdit.apply(it.row, draft.seconds, draft.metres, null, prescribed = it.prescribed, distanceEdited = it.distanceEdited) }
-    val previewContext = if (preview != null && gps != null && (gps.prescribed || gps.row.estimatedReading())) CardioEditGps(preview, gps.prescribed, gps.distanceEdited) else gps
-    val readingShown = previewContext?.readingShown == true &&
-        !(gps?.prescribed == true && (gps.row.spec.end as? Measure.Time)?.seconds == draft.seconds)
+    val preview = gps?.preview(draft.seconds, draft.metres)
+    val previewContext = preview ?: gps
+    val readingShown = gps?.readingApplies(draft.seconds, draft.metres) == true
     val readingText = reading?.takeIf { it.unit == unit || gps?.row?.spec?.end is Measure.Distance }?.text ?: previewContext?.readingText(unit).orEmpty()
     val unchangedReading = reading == null || (gps?.row?.estimatedReading() != true && readingText == gps?.readingText(unit))
-    val readingValue = if (unchangedReading || readingText.isBlank() || gps == null) null
+    val readingValue = if (!readingShown || unchangedReading || readingText.isBlank() || gps == null) null
         else CardioReadingEntry.value(gps.row.spec.end, readingText, unit)
     val readingValid = gps == null || !readingShown ||
         ((unchangedReading || readingText.isBlank() || readingValue != null) && CardioEdit.apply(gps.row, draft.seconds, draft.metres, readingValue, prescribed = gps.prescribed, distanceEdited = gps.distanceEdited) != null)
@@ -205,7 +204,7 @@ internal fun CardioEntrySheet(
                         textOverride = readingText, onTextChange = onReadingChange, isError = !readingValid,
                         suffix = unit.symbol.takeIf { distance },
                     )
-                    if (preview?.estimatedReading() == true && unchangedReading) {
+                    if (preview?.row?.estimatedReading() == true && unchangedReading) {
                         Text(stringResource(R.string.cardio_estimated), style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }

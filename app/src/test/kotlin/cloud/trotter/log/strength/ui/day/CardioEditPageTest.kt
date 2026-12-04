@@ -12,6 +12,7 @@ import cloud.trotter.log.strength.data.CardioEdit
 import cloud.trotter.log.strength.ui.log.CardioEditGps
 import cloud.trotter.log.strength.ui.components.LocalDistanceUnit
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsSelected
 import cloud.trotter.log.strength.domain.progression.CardioMeasures
 import cloud.trotter.log.strength.domain.model.CardioBlock
@@ -170,6 +171,45 @@ class CardioEditPageTest {
             assertEquals(row.copy(metres = 4000, distanceSource = DistanceSource.MANUAL,
                 metresAtEnd = 4000, readingSource = ReadingSource.TYPED), saved)
         }
+    }
+
+    @Test fun `an invalid at goal draft stops blocking Save when duration reaches the plan`() {
+        val now = 1800000000000L
+        val row = CardioSetResult(CardioSetSpec(CardioRole.WORK, Measure.Time(1500)), CardioSetStatus.FINISHED,
+            1620, 3650, DistanceSource.ESTIMATED, 3380, 1500, ReadingSource.ESTIMATED)
+        val draft = mutableStateOf(CardioEntryDraft(CardioActivity.TREADMILL_RUN, now - 2000000, 1620, "3650"))
+        val reading = mutableStateOf<CardioReadingInput?>(null)
+        rule.setContent { CompositionLocalProvider(LocalDistanceUnit provides DistanceUnit.M) { AppTheme {
+            CardioEntrySheet(draft.value, "Edit cardio", { now }, { draft.value = it }, {}, {},
+                startEditable = false, gps = CardioEditGps(row, prescribed = true), reading = reading.value,
+                onReadingChange = { reading.value = CardioReadingInput("cardio:1", 0, it, DistanceUnit.M) })
+        } } }
+        rule.onNodeWithText("Distance at 25:00").performScrollTo()
+        rule.onNodeWithText("Distance at 25:00").performTextReplacement("0")
+        rule.onNodeWithText("Save").assertIsNotEnabled()
+        rule.onNodeWithText("Duration").performScrollTo()
+        rule.onNodeWithText("Duration").performTextReplacement("25:00")
+        rule.onNodeWithText("Distance at 25:00").assertDoesNotExist()
+        rule.onNodeWithText("Save").assertIsEnabled()
+        rule.runOnIdle { assertEquals("0", reading.value?.text) }
+    }
+
+    @Test fun `a non prescribed estimated row hides the reading at its previewed end`() {
+        val now = 1800000000000L
+        val row = CardioSetResult(CardioSetSpec(CardioRole.WORK, Measure.Time(1620)), CardioSetStatus.FINISHED,
+            1620, 3650, DistanceSource.ESTIMATED, 3650, 1620, ReadingSource.ESTIMATED)
+        val draft = mutableStateOf(CardioEntryDraft(CardioActivity.TREADMILL_RUN, now - 2000000, 1620, "3650"))
+        rule.setContent { CompositionLocalProvider(LocalDistanceUnit provides DistanceUnit.M) { AppTheme {
+            CardioEntrySheet(draft.value, "Edit cardio", { now }, { draft.value = it }, {}, {},
+                startEditable = false, gps = CardioEditGps(row),
+                reading = CardioReadingInput("cardio:1", 0, "0", DistanceUnit.M))
+        } } }
+        rule.onNodeWithText("Distance at 27:00").assertDoesNotExist()
+        rule.onNodeWithText("Duration").performScrollTo()
+        rule.onNodeWithText("Duration").performTextReplacement("25:00")
+        rule.onNodeWithText("Distance at 27:00").assertDoesNotExist()
+        rule.onNodeWithText("Distance at 25:00").assertDoesNotExist()
+        rule.onNodeWithText("Save").assertIsEnabled()
     }
 
 }

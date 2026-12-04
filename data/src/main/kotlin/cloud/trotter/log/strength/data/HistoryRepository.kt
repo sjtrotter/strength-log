@@ -1,5 +1,6 @@
 package cloud.trotter.log.strength.data
 
+import cloud.trotter.log.strength.domain.model.isMachine
 import cloud.trotter.log.strength.data.mapping.carryingSidesFrom
 import cloud.trotter.log.strength.data.mapping.sides
 import androidx.room.withTransaction
@@ -194,6 +195,7 @@ class HistoryRepository(
         note: String,
         readingAtEnd: Int? = null,
         distanceEdited: Boolean = false,
+        console: cloud.trotter.log.strength.domain.model.ConsoleReadout? = null,
     ) {
         db.withTransaction {
             val session = cardioSessionDao.byId(id) ?: return@withTransaction
@@ -221,7 +223,12 @@ class HistoryRepository(
                     ))
                 }
             }
+            val previousConsole = session.consoleJson?.let(ConsoleReadoutJson::decode)
+            val updatedConsole = console?.copy(planned = previousConsole?.planned == true, totalMetres = previousConsole?.totalMetres,
+                steps = previousConsole?.steps, stepsEstimated = previousConsole?.stepsEstimated == true)
             cardioSessionDao.update(session.copy(
+                consoleJson = if (activity.isMachine) updatedConsole?.let(ConsoleReadoutJson::encode) ?: session.consoleJson
+                    else previousConsole?.copy(numbers = emptyMap(), custom = emptyList())?.let(ConsoleReadoutJson::encode),
                 activity = activity.name,
                 mode = summary.mode.name,
                 label = summary.label,

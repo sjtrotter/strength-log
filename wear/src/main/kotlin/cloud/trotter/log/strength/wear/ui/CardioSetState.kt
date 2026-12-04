@@ -1,5 +1,6 @@
 package cloud.trotter.log.strength.wear.ui
 
+import cloud.trotter.log.strength.domain.model.isMachine
 import androidx.compose.runtime.saveable.mapSaver
 import cloud.trotter.log.strength.domain.cardio.BootAnchor
 import cloud.trotter.log.strength.domain.cardio.CardioExecution
@@ -42,7 +43,14 @@ data class CardioSetState(
     val complete: Boolean get() = position == block.sets.size
     val ownsExecution: Boolean get() = !complete || entries.isNotEmpty() || (startedAt != null && queuedStamp == null)
 
-    fun reconcile(snapshot: WatchSnapshot): CardioSetState? {
+    val machine: Boolean get() = CardioActivity.valueOf(block.activity).isMachine
+
+    fun reconcile(snapshot: WatchSnapshot, nowWall: Long = System.currentTimeMillis(), nowElapsed: Long = 0, boot: Int? = null): CardioSetState? {
+        if (machine) {
+            if (startedAt == null) return null
+            if (!complete || active != null || entries.isNotEmpty()) return withExecution(execution.retireMachine(Clocks(nowWall, nowElapsed, boot)))
+                .copy(options = false, confirmingEnd = false, peekIndex = null, draftMetres = null)
+        }
         // Started work belongs to its frozen plan/day until it is durably queued.
         if (startedAt != null && complete && (entries.isNotEmpty() || queuedStamp == null)) return this
         // A completed receipt stays visible through the phone's rotation advance.
@@ -82,19 +90,21 @@ data class CardioSetState(
         execution.elapsedSeconds(Clocks(nowWall, nowElapsed, boot))
 
     fun deadline(nowElapsed: Long, nowWall: Long, boot: Int): Long? {
+        if (machine) return null
         val run = execution
         val end = run.block.sets.getOrNull(run.position)?.end as? Measure.Time ?: return null
         return run.anchor?.deadlineElapsedMillis(end.seconds * 1_000L, Clocks(nowWall, nowElapsed, boot))
     }
 
     fun start(nowWall: Long, nowElapsed: Long, boot: Int, finishesDay: Boolean = this.finishesDay): CardioSetState {
-        if (complete || active != null || entries.isNotEmpty() || options || confirmingEnd) return this
+        if (machine || complete || active != null || entries.isNotEmpty() || options || confirmingEnd) return this
         return withExecution(execution.start(Clocks(nowWall, nowElapsed, boot))).copy(
             finishesDay = if (startedAt == null) finishesDay else this.finishesDay, peekIndex = null)
     }
 
     fun resume(nowWall: Long, nowElapsed: Long, boot: Int): CardioSetState {
         val now = Clocks(nowWall, nowElapsed, boot)
+        if (machine) return withExecution(execution.retireMachine(now))
         val next = execution.reconcile(now)
         if (next.position == position) return this
         // Watch saved anchors adopt the current boot only after crossing a set boundary.
@@ -190,7 +200,7 @@ internal fun newCardioSetState(
     if (timedRep != null || legacyCardioRunning || snapshot.day.dayId.isBlank() ||
         snapshot.cardio?.loggedStartedAt != null || snapshot.day.exercises.any { ex -> ex.sets.any { !it.done } }) return null
     val block = snapshot.cardioBlock ?: return null
-    if (runCatching { block.toDomain() }.isFailure) return null
+    if (runCatching { block.toDomain() }.getOrNull()?.activity?.isMachine != false) return null
     return CardioSetState(snapshot.planId, snapshot.day.dayId, block)
 }
 
@@ -235,7 +245,7 @@ internal val cardioSetStateSaver = mapSaver<CardioSetState?>(
                 require(run.active == null || (!run.complete && run.startedAt != null))
                 require(!run.complete || run.completedAt != null)
                 require(run.draftMetres == null || run.draftMetres > 0)
-            }
+            }.takeUnless { it.machine && it.startedAt == null }
         }.getOrNull()
     },
 )

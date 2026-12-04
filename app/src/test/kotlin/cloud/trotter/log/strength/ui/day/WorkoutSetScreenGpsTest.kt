@@ -48,15 +48,15 @@ class WorkoutSetScreenGpsTest {
         rule.onNodeWithText("1.24 mi").assertExists()
         rule.onNodeWithText("GPS lost signal").assertExists()
     }
-    @Test fun `location off offers settings and typed distance`() {
+    @Test fun `location off offers settings and leaves distance for the stopped sheet`() {
         show(CardioGpsState(GpsShown.LOCATION_OFF))
         rule.onNodeWithText("Location is off").assertExists()
         rule.onNodeWithText("Turn on").assertExists()
-        rule.onNodeWithTag("workout-cardio-distance").assertExists()
+        rule.onNodeWithTag("workout-cardio-distance").assertDoesNotExist()
     }
-    @Test fun `absent GPS keeps the original typed field`() {
+    @Test fun `absent GPS leaves distance for the stopped sheet`() {
         show(null)
-        rule.onNodeWithTag("workout-cardio-distance").assertExists()
+        rule.onNodeWithTag("workout-cardio-distance").assertDoesNotExist()
         rule.onNodeWithTag("workout-gps-status").assertDoesNotExist()
     }
     @Test fun `rides show speed in miles per hour`() {

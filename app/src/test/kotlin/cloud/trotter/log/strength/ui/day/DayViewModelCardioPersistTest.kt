@@ -83,7 +83,8 @@ class DayViewModelCardioPersistTest {
         leave(vm)
 
         val returned = readyVm()
-        assertEquals(CardioActivity.ELLIPTICAL, returned.uiState.value.cardio?.run?.block?.activity)
+        assertEquals(CardioActivity.ELLIPTICAL, returned.uiState.value.cardio?.block?.activity)
+        assertNull(returned.uiState.value.cardio?.run)
         assertTrue(requireNotNull(returned.uiState.value.cardio).canSwap)
     }
 

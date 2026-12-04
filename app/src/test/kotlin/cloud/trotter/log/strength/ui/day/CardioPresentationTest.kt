@@ -32,6 +32,29 @@ import org.robolectric.annotation.Config
 class CardioPresentationTest {
     @get:Rule val rule = createComposeRule()
 
+    @Test fun `typed console total keeps pace from typed work sets`() {
+        val work = CardioSetResult(CardioSetSpec(CardioRole.WORK, Measure.Time(600)),
+            CardioSetStatus.FINISHED, 600, 2000, DistanceSource.MANUAL)
+        val recovery = CardioSetResult(CardioSetSpec(CardioRole.RECOVERY, Measure.Time(120)), CardioSetStatus.FINISHED, 120)
+        rule.setContent { AppTheme {
+            CardioSummary(listOf(work, recovery), 720, CardioActivity.TREADMILL_RUN,
+                console = cloud.trotter.log.strength.domain.model.ConsoleReadout(totalMetres = 3000))
+        } }
+        rule.onAllNodesWithText("Pace", substring = true).assertCountEquals(1)
+    }
+
+    @Test fun `last time shows level time typed distance and estimated variant`() {
+        val last = mutableStateOf(MachineLastTime(1500, 3862, false, 8.0))
+        rule.setContent { CompositionLocalProvider(LocalDistanceUnit provides DistanceUnit.MI) { AppTheme {
+            androidx.compose.material3.Text(machineLastTimeText(last.value, CardioActivity.ELLIPTICAL))
+        } } }
+        rule.onAllNodesWithText("Last time: level 8 · 25:00 · 2.4 mi").assertCountEquals(1)
+        rule.runOnIdle { last.value = last.value.copy(estimated = true) }
+        rule.onAllNodesWithText("Last time: level 8 · 25:00 · about 2.40 mi").assertCountEquals(1)
+        rule.runOnIdle { last.value = MachineLastTime(1200, null, false, null) }
+        rule.onAllNodesWithText("Last time: 20:00").assertCountEquals(1)
+    }
+
     @Test fun `summary hides pace for any performed estimated distance and restores it for typed sets`() {
         val typed = CardioSetResult(CardioSetSpec(CardioRole.WORK, Measure.Time(600)),
             CardioSetStatus.FINISHED, 600, 2000, DistanceSource.MANUAL)

@@ -1,5 +1,6 @@
 package cloud.trotter.log.strength.ui.day
 
+import cloud.trotter.log.strength.domain.model.isMachine
 import cloud.trotter.log.strength.ui.theme.SetNumerals
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.unit.sp
@@ -7,6 +8,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Snackbar
@@ -44,7 +46,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -63,8 +64,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedIconButton
-import cloud.trotter.log.strength.diag.cardioDistanceFocus
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -103,7 +102,6 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
@@ -368,6 +366,9 @@ private fun WorkoutSetContent(
                                     if (state.totalSets == 0 || nextTitle == null) null else WorkoutActionSpec(
                                         stringResource(R.string.day_next_exercise, nextTitle.orEmpty()), resting, true,
                                         actions.onNextWorkoutLift, guardKey = guardKey)
+                                cardio.block?.activity?.isMachine == true -> WorkoutActionSpec(
+                                    stringResource(R.string.console_log_button, cardioActivityName(cardio.block.activity).lowercase()), false,
+                                    state.cardioStartEnabled, actions.onStartCardio, guardKey = guardKey)
                                 run?.running == true && sprintRep?.armed == true -> WorkoutActionSpec(
                                     stringResource(R.string.day_cardio_stop_button), false, true,
                                     { actions.onStopSprintTimer(run.action()) }, guardKey = guardKey)
@@ -453,7 +454,12 @@ private fun WorkoutSetContent(
             WorkoutClockChip(state, actions)
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                 val modifier = Modifier.widthIn(max = ReadableWidth).fillMaxSize()
-                val scrollModifier = Modifier.verticalScroll(rememberScrollState()).padding(20.dp)
+                val configuration = LocalConfiguration.current
+                val landscape = configuration.screenWidthDp > configuration.screenHeightDp
+                val machine = state.cardio?.block?.activity?.isMachine == true &&
+                    (workout.shown as? WorkoutSelection.Shown.Group)?.key == "cardio"
+                val scrollModifier = (if (!machine || landscape) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                    .padding(horizontal = 20.dp, vertical = if (machine && landscape) 4.dp else 20.dp)
                 if (reducedMotion) {
                     Column(modifier.then(scrollModifier)) { WorkoutLift(state, actions, catalog, reducedMotion, onEditDay, onNote, highlighted) }
                 } else {
@@ -558,10 +564,11 @@ private fun WorkoutCardio(state: DayUiState, actions: DayActions) {
     val done = cardio.completed || state.workoutCardioOnlyDone ||
         (state.workout?.shown as? WorkoutSelection.Shown.Group)?.complete == true
     val activity = if (done && run == null) cardio.loggedActivity ?: block.activity else block.activity
-    val entryUnit = DistanceUnit.forActivity(cardio.distanceUnit, block.activity)
     val spec = block.sets.getOrNull(cardio.position)
     val position = spec?.let { stringResource(R.string.workout_cardio_position, roleName(it.role), cardio.position + 1, block.sets.size) }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    val configuration = LocalConfiguration.current
+    val compactMachine = block.activity.isMachine && configuration.screenWidthDp > configuration.screenHeightDp
+    val header: @Composable () -> Unit = {
         FlowRow(Modifier.fillMaxWidth().semantics {
             liveRegion = LiveRegionMode.Polite
             if (position != null) contentDescription = position
@@ -574,6 +581,9 @@ private fun WorkoutCardio(state: DayUiState, actions: DayActions) {
             }
             TextButton(onClick = actions.onOpenCardioSets, colors = neutralTextButtonColors()) { Text(stringResource(R.string.day_all_sets)) }
         }
+    }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(if (compactMachine) 4.dp else 16.dp)) {
+        if (!compactMachine || done || cardio.hasSaveFailure) header()
         if (cardio.hasSaveFailure) {
             Text(stringResource(R.string.operation_cardio_recorded_time, formatCardioTime(cardio.retainedSeconds)),
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -584,6 +594,10 @@ private fun WorkoutCardio(state: DayUiState, actions: DayActions) {
             }
             CardioSummary(run?.resultSets ?: cardio.loggedSets, run?.results?.sumOf { it.seconds } ?: cardio.loggedSeconds ?: 0,
                 if (run != null) run.block.activity else cardio.loggedActivity, console = cardio.console)
+            ConsoleNumberLines(cardio.console, activity)
+        } else if (block.activity.isMachine) {
+            MachinePrescription(block, cardio.lastMachineSession, cardio.nextTime, actions.onApplyCardioNextTime,
+                header = header.takeIf { compactMachine })
         } else if (spec != null) {
             Text(position.orEmpty(), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             val sprintRep = cardio.sprintRep
@@ -594,12 +608,7 @@ private fun WorkoutCardio(state: DayUiState, actions: DayActions) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(stringResource(R.string.workout_cardio_aim, measureText(end, block.activity)), style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (run?.running == true && (cardio.gps == null || cardio.gps.shown == GpsShown.LOCATION_OFF)) OutlinedTextField(
-                        value = cardio.runDistanceText, onValueChange = actions.onCardioRunDistanceChange,
-                        label = { Text(stringResource(R.string.cardio_distance_label, entryUnit.symbol)) }, singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = if (entryUnit == DistanceUnit.M) KeyboardType.Number else KeyboardType.Decimal),
-                        modifier = Modifier.fillMaxWidth().cardioDistanceFocus().testTag("workout-cardio-distance"),
-                    )
+
                 } else {
                     WorkoutHeroText(formatCardioTime(if (run?.running == true) cardio.stepSecondsLeft else end.seconds))
                     Text(stringResource(R.string.workout_clock_remaining), style = MaterialTheme.typography.bodyMedium,
@@ -1418,14 +1427,15 @@ private fun workoutValue(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun EffortRow(selected: Effort?, onPick: (Effort?) -> Unit, tagPrefix: String,
-                       entries: List<Effort> = Effort.entries, label: String = stringResource(R.string.effort), highlight: Color? = null) {
+                       entries: List<Effort> = Effort.entries, label: String = stringResource(R.string.effort), highlight: Color? = null,
+                       labelContent: (@Composable () -> Unit)? = null) {
     val colors = SegmentedButtonDefaults.colors()
     val density = LocalDensity.current
     val largeFont = density.fontScale >= 1.5f
     val segmentHeight = with(density) { MaterialTheme.typography.labelLarge.lineHeight.toDp() } + 16.dp
     FlowRow(Modifier.fillMaxWidth().testTag(if (highlight == null) "$tagPrefix-row" else "$tagPrefix-row-highlighted"),
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(label, modifier = Modifier.align(Alignment.CenterVertically),
+        if (labelContent != null) labelContent() else Text(label, modifier = Modifier.align(Alignment.CenterVertically),
             style = MaterialTheme.typography.labelLarge, color = highlight ?: LocalContentColor.current)
         Column((if (largeFont) Modifier.fillMaxWidth() else Modifier.weight(1f)).align(Alignment.CenterVertically),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {

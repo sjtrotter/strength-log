@@ -17,6 +17,7 @@ data class StoredCardioRun(
     val gpsSets: List<CardioGpsSet> = emptyList(),
     val sprintTimes: List<CardioSprintTime> = emptyList(),
     val readingInputs: List<CardioReadingInput> = emptyList(),
+    /** Retained for previous releases' GPS drafts until their run ends; machines ignore the value. */
     val runDistance: CardioRunDistance? = null,
 )
 
@@ -64,4 +65,4 @@ class PrefsCardioRunStore @Inject constructor(
     }
 }
 
-private val CardioRunJson = Json { encodeDefaults = true; ignoreUnknownKeys = true }
+internal val CardioRunJson = Json { encodeDefaults = true; ignoreUnknownKeys = true }

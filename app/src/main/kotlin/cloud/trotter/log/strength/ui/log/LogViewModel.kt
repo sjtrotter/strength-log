@@ -1,5 +1,8 @@
 package cloud.trotter.log.strength.ui.log
 
+import cloud.trotter.log.strength.ui.day.ConsoleNumbersDraft
+import cloud.trotter.log.strength.domain.model.isMachine
+
 import cloud.trotter.log.strength.domain.model.estimatedReading
 import cloud.trotter.log.strength.data.serialization.ConsoleReadoutJson
 import cloud.trotter.log.strength.domain.diag.DiagLog
@@ -149,6 +152,14 @@ class LogViewModel @Inject constructor(
     private val cardioEditId: StateFlow<Long?> = savedState.getStateFlow(KEY_CARDIO_EDIT, null)
     private val cardioEditDraft: StateFlow<CardioEntryDraft?> = savedState.getStateFlow(KEY_CARDIO_EDIT_DRAFT, null)
     private val distanceUnit = settings.distanceUnitFlow.stateIn(viewModelScope, SharingStarted.Eagerly, DistanceUnit.MI)
+    private val savedCardioEditNumbers = savedState.getStateFlow<ConsoleNumbersDraft?>(KEY_CARDIO_EDIT_NUMBERS, null)
+    val cardioEditNumbers: StateFlow<ConsoleNumbersDraft?> = combine(savedCardioEditNumbers, cardioEditId, repo.cardioSessionsFlow) { draft, id, sessions ->
+        draft ?: sessions.firstOrNull { it.id == id }?.let { session ->
+            CardioActivity.entries.firstOrNull { it.name == session.activity }?.let { activity ->
+                ConsoleNumbersDraft.create(activity, distanceUnit.value, session.consoleJson?.let(ConsoleReadoutJson::decode))
+            }
+        }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val cardioEditReading: StateFlow<CardioReadingInput?> = savedState.getStateFlow(KEY_CARDIO_EDIT_READING, null)
     private val cardioEditDistanceTyped: StateFlow<Boolean> = savedState.getStateFlow(KEY_CARDIO_EDIT_DISTANCE_TYPED, false)
     val cardioEditGps: StateFlow<CardioEditGps?> = combine(cardioEditId, repo.cardioSetResultsFlow, repo.cardioSessionsFlow,
@@ -374,6 +385,9 @@ class LogViewModel @Inject constructor(
                 note = session.note,
                 measuresEditable = results.size == 1,
             )
+            val activity = CardioActivity.entries.firstOrNull { it.name == session.activity } ?: CardioActivity.ROAD_RUN
+            savedState[KEY_CARDIO_EDIT_NUMBERS] = ConsoleNumbersDraft.create(activity, distanceUnit.value,
+                session.consoleJson?.let(ConsoleReadoutJson::decode))
             savedState[KEY_CARDIO_EDIT_DISTANCE_TYPED] = false
             savedState[KEY_CARDIO_EDIT_READING] = null
             savedState[KEY_CARDIO_EDIT] = cardioId
@@ -384,9 +398,14 @@ class LogViewModel @Inject constructor(
         if (!cardioEditSaving.value && cardioEditId.value != null) savedState[KEY_CARDIO_EDIT_DISTANCE_TYPED] = true
     }
 
+    fun changeCardioEditNumbers(draft: ConsoleNumbersDraft) {
+        if (!cardioEditSaving.value && cardioEditDraft.value != null) savedState[KEY_CARDIO_EDIT_NUMBERS] = draft
+    }
+
     fun changeCardioEdit(draft: CardioEntryDraft) {
         if (cardioEditSaving.value) return
         val current = cardioEditDraft.value ?: return
+        if (current.activity != draft.activity) savedState[KEY_CARDIO_EDIT_NUMBERS] = ConsoleNumbersDraft.create(draft.activity, distanceUnit.value)
         savedState[KEY_CARDIO_EDIT_DRAFT] = draft.copy(startedAt = current.startedAt, measuresEditable = current.measuresEditable)
     }
 
@@ -394,6 +413,7 @@ class LogViewModel @Inject constructor(
         if (cardioEditSaving.value) return
         savedState[KEY_CARDIO_EDIT] = null
         savedState[KEY_CARDIO_EDIT_DRAFT] = null
+        savedState[KEY_CARDIO_EDIT_NUMBERS] = null
         savedState[KEY_CARDIO_EDIT_DISTANCE_TYPED] = false
         savedState[KEY_CARDIO_EDIT_READING] = null
     }
@@ -402,6 +422,7 @@ class LogViewModel @Inject constructor(
         if (cardioEditId.value != id || cardioEditDraft.value !== draft) return
         savedState[KEY_CARDIO_EDIT] = null
         savedState[KEY_CARDIO_EDIT_DRAFT] = null
+        savedState[KEY_CARDIO_EDIT_NUMBERS] = null
         savedState[KEY_CARDIO_EDIT_DISTANCE_TYPED] = false
         savedState[KEY_CARDIO_EDIT_READING] = null
     }
@@ -441,11 +462,13 @@ class LogViewModel @Inject constructor(
                 if (input != null && input.text.isNotBlank() && row != null && (row.estimatedReading() || input.text != CardioEditGps(row).readingText(input.unit)) && value == null) return@launch
                 if (row != null && entry.measuresEditable && CardioEdit.apply(row, entry.seconds, entry.metres, value, prescribed = prescribed,
                     distanceEdited = cardioEditDistanceTyped.value) == null) return@launch
+                val console = if (draft.activity.isMachine) (cardioEditNumbers.value ?: ConsoleNumbersDraft.create(draft.activity, distanceUnit.value,
+                    session.consoleJson?.let(ConsoleReadoutJson::decode))).readout(draft.activity) ?: return@launch else null
                 repo.updateCardioSession(
                     id, draft.activity,
                     draft.seconds.takeIf { draft.measuresEditable },
                     draft.metres.takeIf { draft.measuresEditable }, draft.note, readingAtEnd = value,
-                    distanceEdited = cardioEditDistanceTyped.value,
+                    distanceEdited = cardioEditDistanceTyped.value, console = console,
                 )
                 dismissCardioEdit(id, draft)
                 viewModelScope.launch { sessionPublisher.replaceCardio(id) }
@@ -724,6 +747,7 @@ class LogViewModel @Inject constructor(
         const val KEY_BW_DISMISSED = "log_bodyweight_dismissed"
         const val KEY_MONTH_OFFSET = "log_calendar_month_offset"
         const val KEY_EDITING = "log_editing_session"
+        const val KEY_CARDIO_EDIT_NUMBERS = "log_cardio_edit_numbers"
         const val KEY_CARDIO_EDIT = "log_cardio_edit_id"
         const val KEY_CARDIO_EDIT_READING = "log_cardio_edit_reading"
         const val KEY_CARDIO_EDIT_DRAFT = "log_cardio_edit_draft"

@@ -262,3 +262,13 @@ internal fun DayUiState.withWorkoutSelection(key: String? = selectedPageKey): Da
         if (card != null && row != null) WorkoutFocus(card.programExerciseId, row.nextSlot, row.index) else null,
         group?.complete == true, null, null))
 }
+
+internal fun workoutMachineFixture(intervals: Boolean = false): DayUiState {
+    val base = workoutSetCardioFixture()
+    val block = if (intervals) cloud.trotter.log.strength.domain.progression.RunWalkLadder.block(1,
+        cloud.trotter.log.strength.domain.model.CardioActivity.TREADMILL_RUN)
+    else cloud.trotter.log.strength.domain.model.CardioBlock(cloud.trotter.log.strength.domain.model.CardioActivity.TREADMILL_RUN,
+        listOf(cloud.trotter.log.strength.domain.model.CardioSetSpec(cloud.trotter.log.strength.domain.model.CardioRole.WORK,
+            cloud.trotter.log.strength.domain.model.Measure.Time(1500))))
+    return base.copy(cardio = requireNotNull(base.cardio).copy(block = block, run = null))
+}

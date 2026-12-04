@@ -2,6 +2,7 @@ package cloud.trotter.log.strength.wear.ui
 
 import cloud.trotter.log.strength.domain.cardio.CardioIntervals
 import cloud.trotter.log.strength.domain.model.CardioSuggestion
+import cloud.trotter.log.strength.domain.sync.CardioDelta
 import cloud.trotter.log.strength.domain.sync.WatchDay
 import cloud.trotter.log.strength.domain.sync.WatchExercise
 import cloud.trotter.log.strength.domain.sync.WatchSet
@@ -11,6 +12,10 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runTest
 
 class CardioStateTest {
     @Test
@@ -36,6 +41,7 @@ class CardioStateTest {
     }
 
     private val suggestion = CardioSuggestion("Hard cardio — intervals", "", hard = true, mode = "TREADMILL", fiveK = true)
+    private val gpsSuggestion = suggestion.copy(mode = "OUTDOOR_RUN")
     private val plan = CardioIntervals.plan(suggestion, fiveK = true)
     private val anchors = CardioAnchors(1_700_000_000_000L, 10_000L)
 
@@ -75,20 +81,58 @@ class CardioStateTest {
     }
 
     @Test fun `offer requires both a finisher and completed lifts`() {
-        assertEquals(DialScreen.READY, render(done = false, cardio = suggestion).screen)
+        assertEquals(DialScreen.READY, render(done = false, cardio = gpsSuggestion).screen)
         assertEquals(DialScreen.DAY_DONE, render(done = true, cardio = null).screen)
-        val offer = render(done = true, cardio = suggestion)
+        val offer = render(done = true, cardio = gpsSuggestion)
         assertEquals(DialScreen.CARDIO_OFFER, offer.screen)
         assertEquals(DialTap.START_CARDIO, offer.tap)
         assertNull(offer.hold)
     }
 
     @Test fun `executing render ignores tap and owns stop hold`() {
-        val state = render(done = true, cardio = suggestion, cardioAnchors = anchors, now = 70_000L)
+        val state = render(done = true, cardio = gpsSuggestion, cardioAnchors = anchors, now = 70_000L)
         assertEquals(DialScreen.CARDIO_EXECUTING, state.screen)
         assertEquals(DialTap.NONE, state.tap)
         assertEquals(DialHoldAction.STOP_CARDIO, state.hold?.action)
         assertNull(state.hold?.target)
+    }
+
+    @Test fun `machine suggestion renders read only`() {
+        val state = render(done = true, cardio = suggestion)
+        assertEquals(DialScreen.CARDIO_OFFER, state.screen)
+        assertEquals(DialTap.NONE, state.tap)
+        assertNull(state.hold)
+    }
+
+    @Test fun `retired machine preserves an attempt under one minute`() {
+        val progress = cardioProgress(plan, anchors, 40_000L)
+        val delta = requireNotNull(buildCardioDelta("A", "TREADMILL", true, suggestion.label,
+            anchors, progress, 1_700_000_030_000L, retiredMachine = true))
+        assertEquals(30, delta.seconds)
+        assertEquals(anchors.startedAtWallMillis, delta.startedAt)
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test fun `retired machine queue failure retries the frozen result until acknowledgment`() = runTest {
+        val delta = requireNotNull(buildCardioDelta("A", "TREADMILL", true, suggestion.label,
+            anchors, cardioProgress(plan, anchors, 40_000L), 1_700_000_030_000L, retiredMachine = true))
+        val sent = mutableListOf<CardioDelta>()
+        var acknowledge: ((Long) -> Unit)? = null
+        val job = launch {
+            queueRetiredCardio(delta) { frozen, onQueued, onFailure ->
+                sent += frozen
+                if (sent.size == 1) onFailure() else acknowledge = onQueued
+            }
+        }
+        runCurrent()
+        assertTrue(job.isActive)
+        advanceTimeBy(5_000)
+        runCurrent()
+        assertEquals(listOf(delta, delta), sent)
+        assertTrue(job.isActive)
+        requireNotNull(acknowledge)(delta.stamp + 1)
+        runCurrent()
+        assertTrue(job.isCompleted)
     }
 
     private fun render(

@@ -97,6 +97,12 @@ class CardioRunStoreTest {
         assertEquals(copy, store.load(1L, "A"))
     }
 
+    @Test fun `previous release copy with runDistance loads`() = runTest(dispatcher) {
+        val old = stored().copy(runDistance = CardioRunDistance("legacy", 0, "5000"))
+        prefs.set(1L, "A", CardioRunJson.encodeToString(StoredCardioRun.serializer(), old))
+        assertEquals(old, store.load(1L, "A"))
+    }
+
     @Test fun `an unreadable copy loads as nothing`() = runTest(dispatcher) {
         prefs.set(1L, "A", "{")
         assertNull(store.load(1L, "A"))

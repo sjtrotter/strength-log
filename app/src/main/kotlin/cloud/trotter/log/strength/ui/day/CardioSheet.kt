@@ -1,5 +1,7 @@
 package cloud.trotter.log.strength.ui.day
 
+import cloud.trotter.log.strength.domain.model.isMachine
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -87,17 +89,17 @@ internal fun WorkoutCardioSheet(
                                     actions.onOpenPastCardio()
                                 })
                             }
-                            if (run?.running != true && !cardio.completed && startEnabled) {
+                            if (!block.activity.isMachine && run?.running != true && !cardio.completed && startEnabled) {
                                 DropdownMenuItem(text = { Text(stringResource(R.string.cardio_skip)) }, onClick = {
                                     menuOpen = false; onDismiss()
                                     actions.onSkipCardioSet(run?.action() ?: CardioSetAction(dayId, null, cardio.position))
                                 })
                             }
-                            if (cardio.canAddSet && run?.complete != true && (run != null || results.isEmpty())) {
+                            if (!block.activity.isMachine && cardio.canAddSet && run?.complete != true && (run != null || results.isEmpty())) {
                                 DropdownMenuItem(text = { Text(stringResource(R.string.cardio_add_set)) },
                                     onClick = { menuOpen = false; actions.onAddCardioSet() })
                             }
-                            if (!cardio.completed && (run != null || startEnabled)) {
+                            if (!block.activity.isMachine && !cardio.completed && (run != null || startEnabled)) {
                                 DropdownMenuItem(text = { Text(stringResource(R.string.workout_end_cardio)) },
                                     onClick = { menuOpen = false; onDismiss(); onEnd() })
                             }

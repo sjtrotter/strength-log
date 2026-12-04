@@ -55,6 +55,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -222,13 +223,14 @@ internal fun SessionReceiptScreen(
                         "${receipt.sessionId}:cardio:$index", { roll.value }, distanceUnitFor(receipt.activity),
                         progress.cardioSets.getOrNull(index).orEmpty(), sprint = progress.run?.dose != null,
                         activity = receipt.activity, lastTime = progress.cardioLastTimes.getOrNull(index),
-                        distanceEstimated = progress.cardioResults.any { it.status != CardioSetStatus.SKIPPED && it.estimatedDistance() })
+                        console = progress.console, distanceEstimated = progress.cardioResults.any { it.status != CardioSetStatus.SKIPPED && it.estimatedDistance() })
                 }
             }
         }
         if (receipt.cardioRows.isNotEmpty()) {
-            Box(Modifier.padding(horizontal = 16.dp)) {
+            Column(Modifier.padding(horizontal = 16.dp)) {
                 ReceiptCardioDistance(progress.cardioResults, progress.console, receipt.activity)
+                ConsoleNumberLines(progress.console, receipt.activity)
             }
         }
         if (receipt.cardioRows.isNotEmpty() && progress.cardioSessionId != null) {
@@ -356,9 +358,20 @@ internal fun ReceiptDoneButton(dayIndex: Int, onClick: () -> Unit, enabled: Bool
 }
 
 @Composable
-internal fun CardioEffortRow(selected: CardioEffort?, onPick: (CardioEffort?) -> Unit, tagPrefix: String) {
+internal fun CardioEffortRow(selected: CardioEffort?, onPick: (CardioEffort?) -> Unit, tagPrefix: String, console: Boolean = false) {
+    var info by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    val infoLabel = stringResource(R.string.console_rpe_info)
+    val labelContent: (@Composable () -> Unit)? = if (console) { {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.console_rpe), style = MaterialTheme.typography.labelLarge)
+            androidx.compose.material3.IconButton(onClick = { info = true }) { Icon(Icons.Filled.Info, infoLabel) }
+        }
+    } } else null
     EffortRow(selected?.let { Effort.valueOf(it.name) }, { onPick(it?.let { word -> CardioEffort.valueOf(word.name) }) },
-        tagPrefix, entries = listOf(Effort.EASY, Effort.GOOD, Effort.HARD), label = stringResource(R.string.cardio_how_was_it))
+        tagPrefix, entries = listOf(Effort.EASY, Effort.GOOD, Effort.HARD), label = stringResource(R.string.cardio_how_was_it), labelContent = labelContent)
+    if (info) cloud.trotter.log.strength.ui.components.AppAlertDialog(onDismissRequest = { info = false },
+        title = { Text(stringResource(R.string.console_rpe_info)) }, text = { Text(stringResource(R.string.console_rpe_explanation)) },
+        confirmButton = { TextButton(onClick = { info = false }) { Text(stringResource(R.string.receipt_done)) } })
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

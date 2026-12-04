@@ -2,6 +2,8 @@ package cloud.trotter.log.strength.wear.ui
 
 import cloud.trotter.log.strength.domain.cardio.IntervalPlan
 import cloud.trotter.log.strength.domain.sync.CardioDelta
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
 
 /** Minimal, saveable device-local session state. Everything visible derives
  *  from these anchors; the boot count arbitrates reboot exactly, the phone's
@@ -68,8 +70,9 @@ fun buildCardioDelta(
     anchors: CardioAnchors,
     progress: CardioProgress,
     completedAtWallMillis: Long,
+    retiredMachine: Boolean = false,
 ): CardioDelta? {
-    if (progress.elapsedSeconds < 60) return null
+    if (progress.elapsedSeconds < 60 && !retiredMachine) return null
     return CardioDelta(
         dayId = dayId, mode = mode, hard = hard, label = label,
         startedAt = anchors.startedAtWallMillis,
@@ -79,4 +82,17 @@ fun buildCardioDelta(
         stamp = completedAtWallMillis,
         planId = anchors.planId,
     )
+}
+
+/** Retry the frozen result until the local durable queue acknowledges it. */
+internal suspend fun queueRetiredCardio(
+    delta: CardioDelta,
+    send: (CardioDelta, (Long) -> Unit, () -> Unit) -> Unit,
+) {
+    while (true) {
+        val queued = CompletableDeferred<Boolean>()
+        send(delta, { queued.complete(true) }, { queued.complete(false) })
+        if (queued.await()) return
+        delay(5_000)
+    }
 }

@@ -1,5 +1,8 @@
 package cloud.trotter.log.strength.wear.ui
 
+import cloud.trotter.log.strength.domain.model.CardioActivity
+import cloud.trotter.log.strength.domain.model.isMachine
+
 import cloud.trotter.log.strength.domain.glance.DayProgress
 import cloud.trotter.log.strength.domain.library.TrackingType
 import cloud.trotter.log.strength.domain.model.Program
@@ -157,11 +160,14 @@ fun roundLabel(round: RoundUiState): String =
 
 fun dialUiState(inputs: DialInputs, copy: DialCopy): DialUiState {
     val day = inputs.snapshot.day
-    val cardioRun = inputs.cardioSets?.reconcile(inputs.snapshot)
+    val cardioRun = inputs.cardioSets?.reconcile(inputs.snapshot, inputs.nowWallMillis, inputs.nowElapsedMillis, inputs.bootCount)
     if (cardioRun != null) return cardioSetsDial(inputs, cardioRun)
     if (day.dayId.isBlank()) return nothingOnToday(inputs.snapshot, copy)
     val cardioReady = day.exercises.isEmpty() || (inputs.face == DialFace.OVERVIEW &&
         day.exercises.all { ex -> ex.sets.all { it.done } })
+    if (cardioReady && inputs.snapshot.machineCardio && inputs.snapshot.cardio?.loggedStartedAt == null) {
+        return machineCardioDial(inputs, copy)
+    }
     if (cardioReady) {
         newCardioSetState(inputs.snapshot, inputs.timedRep, inputs.cardioAnchors != null)?.let {
             return cardioSetsDial(inputs, it)
@@ -198,9 +204,9 @@ fun dialUiState(inputs: DialInputs, copy: DialCopy): DialUiState {
 
     val cardioSuggestion = inputs.snapshot.cardio
     // A suggestion without execution facts (old phone) is not offerable.
-    val cardioUnlogged = cardioSuggestion?.mode != null && cardioSuggestion.loggedStartedAt == null
+    val cardioUnlogged = cardioSuggestion?.mode != null && cardioSuggestion.loggedStartedAt == null && !inputs.snapshot.machineCardio
     val state = when {
-        inputs.cardioAnchors != null && cardioSuggestion != null -> context.cardioExecuting(inputs.cardioAnchors)
+        inputs.cardioAnchors != null && cardioSuggestion != null && !inputs.snapshot.machineCardio -> context.cardioExecuting(inputs.cardioAnchors)
         timedRep != null -> context.timedRepExecuting(timedRep)
         dayDone && cardioUnlogged && inputs.face == DialFace.OVERVIEW -> context.cardioOffer()
         dayDone -> context.dayDone()
@@ -954,4 +960,23 @@ object DialFormat {
         val digits = value.toString()
         return digits.reversed().chunked(3).joinToString(",").reversed()
     }
+}
+
+
+/** Old phone snapshots have only a mode. New snapshots identify the activity directly. */
+internal val cloud.trotter.log.strength.domain.sync.WatchSnapshot.machineCardio: Boolean get() =
+    cardioBlock?.let { block -> CardioActivity.entries.firstOrNull { it.name == block.activity }?.isMachine }
+        ?: (cardio?.mode in listOf("TREADMILL", "LOW_IMPACT"))
+
+private fun machineCardioDial(inputs: DialInputs, copy: DialCopy): DialUiState {
+    val snapshot = inputs.snapshot
+    val block = snapshot.cardioBlock
+    val title = block?.activity?.let(::cardioActivityLabel) ?: snapshot.cardio?.label.orEmpty()
+    val prescription = block?.sets?.firstOrNull()?.let(::cardioPrescription) ?: snapshot.cardio?.label.orEmpty()
+    return DialUiState(screen = DialScreen.CARDIO_OFFER, accentIndex = snapshot.day.accentIndex,
+        cycle = cycleSegments(snapshot), dayProgress = 0f, rounds = emptyList(), arc = null,
+        topBand = BandContent(title, DialTone.ACCENT_BRIGHT),
+        bottomBand = BandContent(prescription, DialTone.SECONDARY),
+        disc = DiscContent(DiscStyle.FLAT, listOf(DiscLine(copy.logOnPhone, DialTextRole.DISC_LABEL, DialTone.PRIMARY))),
+        bloom = false, tap = DialTap.NONE, crown = DialCrown.NONE, hold = null)
 }

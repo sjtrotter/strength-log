@@ -1546,21 +1546,36 @@ class WorkoutSetScreenTest {
         rule.runOnIdle { assertEquals(1, starts); assertEquals(1, sheets) }
     }
 
-    @Test fun loneTimedRunShowsElapsedAimAndDistanceFieldAndStops() {
+    @Test fun loneTimedRunShowsElapsedAndStopWithDistanceEnteredAfterStopping() {
         val state = workoutSetCardioRunningFixture()
         var stopped: CardioSetAction? = null
-        var distance = ""
-        show(state, workoutActions().copy(onStopCardio = { stopped = it }, onCardioRunDistanceChange = { distance = it }))
+        show(state, workoutActions().copy(onStopCardio = { stopped = it }))
         rule.onNodeWithText("4:00").assertIsDisplayed()
         rule.onNodeWithText("Elapsed").assertIsDisplayed()
         rule.onNodeWithText("Aim 5:00").assertIsDisplayed()
-        rule.onNodeWithText("Distance (mi)").assertIsDisplayed()
-        rule.onNodeWithTag("workout-cardio-distance").performTextInput("3.1")
+        rule.onNodeWithTag("workout-cardio-distance").assertDoesNotExist()
         rule.onNodeWithText("Stop").performClick()
-        rule.runOnIdle {
-            assertEquals("3.1", distance)
-            assertEquals(state.cardio?.run?.action(), stopped)
-        }
+        rule.runOnIdle { assertEquals(state.cardio?.run?.action(), stopped) }
+    }
+
+    @Test fun `machine steady card has no text field and no Start`() {
+        show(workoutMachineFixture())
+        rule.onNodeWithText("25:00").assertIsDisplayed()
+        rule.onNodeWithText("Easy effort: full sentences").assertIsDisplayed()
+        rule.onNodeWithText("Log treadmill run").assertIsEnabled()
+        rule.onNodeWithText("Start").assertDoesNotExist()
+        rule.onAllNodes(androidx.compose.ui.test.hasSetTextAction()).assertCountEquals(0)
+    }
+
+    @Test fun `ladder card lists ten rounds`() {
+        show(workoutMachineFixture(intervals = true))
+        rule.onNodeWithText("Run 1:00, walk 1:30 · 10 rounds · 25:00").assertIsDisplayed()
+        rule.onNodeWithText("10").assertIsDisplayed()
+        rule.onNodeWithText("22:30").assertIsDisplayed()
+        rule.onNodeWithText("23:30").assertIsDisplayed()
+        rule.onNodeWithText("Done at 25:00").assertIsDisplayed()
+        rule.onNodeWithText("Start").assertDoesNotExist()
+        rule.onAllNodes(androidx.compose.ui.test.hasSetTextAction()).assertCountEquals(0)
     }
 
     @Test fun roadDistanceBeforeStartShowsMilesInTheHero() {
@@ -1577,10 +1592,10 @@ class WorkoutSetScreenTest {
         rule.onNodeWithText("400 m").assertIsDisplayed()
     }
 
-    @Test fun runningDistanceLabelUsesTheViewModelUnit() {
+    @Test fun runningScreenHasNoEditableDistanceWhateverTheUnit() {
         val base = workoutSetCardioRunningFixture()
         show(base.copy(cardio = base.cardio!!.copy(distanceUnit = DistanceUnit.KM)))
-        rule.onNodeWithText("Distance (km)").assertIsDisplayed()
+        rule.onNodeWithText("Distance (km)").assertDoesNotExist()
     }
 
     @Test fun intervalTimeShowsCountdownAndRemaining() {

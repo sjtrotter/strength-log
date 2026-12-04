@@ -535,10 +535,16 @@ internal fun DayRoute(
     val receiptSetCounts by viewModel.finisher.receiptSetCounts.collectAsStateWithLifecycle()
     val receiptProgress by viewModel.finisher.progressState.collectAsStateWithLifecycle()
     val receiptMutation by viewModel.finisher.mutation.collectAsStateWithLifecycle()
+    val pastConsoleNumbers by viewModel.pastConsoleNumbers.collectAsStateWithLifecycle()
     val pastCardioEffort by viewModel.pastCardioEffort.collectAsStateWithLifecycle()
     val finish by viewModel.finisher.attempt.collectAsStateWithLifecycle()
     val noteSave by viewModel.finisher.noteSave.collectAsStateWithLifecycle()
     val removedSets by viewModel.removedSets.collectAsStateWithLifecycle()
+    val consoleState by viewModel.consoleState.collectAsStateWithLifecycle()
+    val consoleOpen by viewModel.consoleOpen.collectAsStateWithLifecycle()
+    val consoleSaving by viewModel.consoleSaving.collectAsStateWithLifecycle()
+    val consoleFailed by viewModel.consoleFailed.collectAsStateWithLifecycle()
+    val consoleCollision by viewModel.consoleCollision.collectAsStateWithLifecycle()
     val pastCardio by viewModel.pastCardio.collectAsStateWithLifecycle()
     val sprintTimeDraft by viewModel.sprintTimeDraft.collectAsStateWithLifecycle()
     val pastCardioSaveFailed by viewModel.pastCardioSaveFailed.collectAsStateWithLifecycle()
@@ -659,7 +665,6 @@ internal fun DayRoute(
         onRequestCardioDistance = viewModel::requestCardioDistance,
         onCardioDistanceChange = viewModel::changeCardioDistance,
         onCardioReadingChange = viewModel::changeCardioReading,
-        onCardioRunDistanceChange = viewModel::changeCardioRunDistance,
         onSaveCardioDistance = viewModel::saveCardioDistance,
         onRetryCardioSave = viewModel::retryCardioSave,
         onCardioScreenLive = viewModel::setCardioScreenLive,
@@ -726,6 +731,7 @@ internal fun DayRoute(
             onUndoChanges = viewModel.finisher::undoChanges, onRoughDay = viewModel.finisher::setRoughDay,
             onCardioEffort = viewModel.finisher::setCardioEffort,
             onAcceptReplan = viewModel.finisher::acceptReplan,
+            pastConsoleNumbers = pastConsoleNumbers, onPastConsoleNumbers = viewModel::changePastConsoleNumbers,
             pastCardioEffort = pastCardioEffort, onPastCardioEffort = viewModel::setPastCardioEffort,
             finish = finish,
             noteSave = noteSave,
@@ -739,6 +745,9 @@ internal fun DayRoute(
             onBack = onBack,
             nowMillis = viewModel.nowMillis,
             removedSets = removedSets,
+            consoleState = consoleState, consoleOpen = consoleOpen, consoleSaving = consoleSaving,
+            consoleFailed = consoleFailed, consoleCollision = consoleCollision,
+            onConsoleChange = viewModel::changeConsoleLog, onConsoleSave = viewModel::saveConsoleLog, onConsoleDismiss = viewModel::dismissConsoleLog,
             pastCardio = pastCardio,
             sprintTimeDraft = sprintTimeDraft,
             pastCardioSaveFailed = pastCardioSaveFailed,
@@ -928,9 +937,11 @@ private fun LogRoute(
             viewModel.shareHandled()
         }
     }
+    val cardioEditNumbers by viewModel.cardioEditNumbers.collectAsStateWithLifecycle()
     val cardioEditGps by viewModel.cardioEditGps.collectAsStateWithLifecycle()
     val cardioEditReading by viewModel.cardioEditReading.collectAsStateWithLifecycle()
     LogScreen(
+        cardioEditNumbers = cardioEditNumbers, onCardioEditNumbers = viewModel::changeCardioEditNumbers,
         cardioEditGps = cardioEditGps, cardioEditReading = cardioEditReading,
         state = state,
         actions = LogActions(

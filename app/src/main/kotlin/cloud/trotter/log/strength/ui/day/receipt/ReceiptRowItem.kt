@@ -348,6 +348,7 @@ internal fun CardioReceiptRowItem(
     sets: List<CardioSetResult> = emptyList(), sprint: Boolean = false,
     activity: CardioActivity? = null, lastTime: CardioLastTime? = null,
     distanceEstimated: Boolean = false,
+    console: cloud.trotter.log.strength.domain.model.ConsoleReadout? = null,
 ) {
     val resources = LocalContext.current.resources
     val legs = sets.map { CardioLegs.of(it, unit, resources) }

@@ -43,7 +43,7 @@ data class CardioDistanceDraft(
     fun valid(): Boolean = text.isBlank() || metres() != null
 }
 
-/** Text under the original saved key stays in meters, including restored drafts. */
+/** Retained unchanged for previous releases' bundles. GPS runs consume the restored text in meters at Stop. */
 @Serializable
 @Parcelize
 data class CardioRunDistance(val runId: String, val position: Int, val text: String) : Parcelable {

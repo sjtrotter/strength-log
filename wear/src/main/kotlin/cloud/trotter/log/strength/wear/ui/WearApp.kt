@@ -33,6 +33,7 @@ import androidx.core.content.ContextCompat
 import androidx.wear.compose.foundation.BasicSwipeToDismissBox
 import androidx.wear.remote.interactions.RemoteActivityHelper
 import cloud.trotter.log.strength.domain.sync.ExerciseSwapDelta
+import cloud.trotter.log.strength.domain.sync.SyncCodec
 import cloud.trotter.log.strength.domain.sync.CardioDelta
 import cloud.trotter.log.strength.domain.cardio.CardioIntervals
 import cloud.trotter.log.strength.domain.sync.SetEditDelta
@@ -106,7 +107,41 @@ fun WearApp(
     var cardioStartedAtElapsed by rememberSaveable(cardioDayId) { mutableLongStateOf(0L) }
     var cardioStartedAtBoot by rememberSaveable(cardioDayId) { mutableIntStateOf(0) }
     var cardioPlanId by rememberSaveable(cardioDayId) { mutableStateOf<Long?>(null) }
-    val cardioAnchors = cardioStartedAtElapsed.takeIf { it > 0L }?.let {
+    var retiredCardioJson by rememberSaveable { mutableStateOf<String?>(null) }
+    val machineCardio = snapshot?.machineCardio == true
+    LaunchedEffect(machineCardio, cardioStartedAtElapsed, retiredCardioJson) {
+        if (machineCardio && cardioStartedAtElapsed > 0L && retiredCardioJson == null) {
+            restController.disarm()
+            val suggestion = snapshot?.cardio
+            val mode = suggestion?.mode
+            if (suggestion != null && mode != null && cardioDayId != null) {
+                val anchors = CardioAnchors(cardioStartedAtWall, cardioStartedAtElapsed, cardioStartedAtBoot, cardioPlanId)
+                val wall = System.currentTimeMillis()
+                val progress = cardioProgress(CardioIntervals.plan(suggestion, suggestion.fiveK ?: false), anchors,
+                    SystemClock.elapsedRealtime(), wall, android.provider.Settings.Global.getInt(context.contentResolver, android.provider.Settings.Global.BOOT_COUNT, 0))
+                buildCardioDelta(cardioDayId, mode, suggestion.hard, suggestion.label, anchors, progress, wall,
+                    retiredMachine = true)?.let { retiredCardioJson = SyncCodec.encodeCardioQueue(listOf(it)) }
+            } else {
+                cardioStartedAtElapsed = 0L
+                cardioStartedAtWall = 0L
+                cardioStartedAtBoot = 0
+                cardioPlanId = null
+            }
+        }
+    }
+    LaunchedEffect(retiredCardioJson) {
+        val json = retiredCardioJson ?: return@LaunchedEffect
+        val delta = SyncCodec.decodeCardioQueue(json).single()
+        queueRetiredCardio(delta, client::sendCardio)
+        if (cardioStartedAtWall == delta.startedAt && cardioPlanId == delta.planId) {
+            cardioStartedAtElapsed = 0L
+            cardioStartedAtWall = 0L
+            cardioStartedAtBoot = 0
+            cardioPlanId = null
+        }
+        retiredCardioJson = null
+    }
+    val cardioAnchors = cardioStartedAtElapsed.takeIf { it > 0L && !machineCardio && retiredCardioJson == null }?.let {
         CardioAnchors(cardioStartedAtWall, it, cardioStartedAtBoot, cardioPlanId)
     }
     var savedCardioSets by rememberSaveable(stateSaver = cardioSetStateSaver) {
@@ -114,8 +149,12 @@ fun WearApp(
     }
     // Reconciliation retains started work from another plan/day, so its frozen
     // cardio face and execution ownership outlive the phone's selection changes.
-    val cardioSets = snapshot?.let { savedCardioSets?.reconcile(it) }
+    val cardioSets = snapshot?.let {
+        savedCardioSets?.reconcile(it, System.currentTimeMillis(), SystemClock.elapsedRealtime(),
+            android.provider.Settings.Global.getInt(context.contentResolver, android.provider.Settings.Global.BOOT_COUNT, 0))
+    }
     LaunchedEffect(snapshot, cardioSets) {
+        if (savedCardioSets?.machine == true) restController.disarm()
         if (snapshot != null && savedCardioSets != cardioSets) savedCardioSets = cardioSets
     }
     var savedTimedRep by rememberSaveable(stateSaver = timedRepStateSaver) {
@@ -132,7 +171,7 @@ fun WearApp(
     )
 
     fun startCardio() {
-        if (timedRep != null || cardioSets?.ownsExecution == true) return
+        if (machineCardio || retiredCardioJson != null || timedRep != null || cardioSets?.ownsExecution == true) return
         cardioPlanId = snapshot?.planId
         cardioStartedAtWall = System.currentTimeMillis()
         cardioStartedAtElapsed = SystemClock.elapsedRealtime()
@@ -254,7 +293,7 @@ fun WearApp(
     // Boundary buzzes are armed at the ROOT so ambient keeps them, and the
     // finally-disarm covers every vanish path — day change, dismiss, restore
     // past the end — not just the explicit stop.
-    val cardioPlanRoot = snapshot?.cardio?.let { CardioIntervals.plan(it, it.fiveK ?: false) }
+    val cardioPlanRoot = snapshot?.takeUnless { it.machineCardio }?.cardio?.let { CardioIntervals.plan(it, it.fiveK ?: false) }
     LaunchedEffect(snapshot?.planId, cardioAnchors, cardioPlanRoot) {
         if (cardioAnchors == null || cardioPlanRoot == null) return@LaunchedEffect
         try {
@@ -1093,6 +1132,7 @@ internal fun rememberDialCopy(): DialCopy {
     val topLabel = stringResource(R.string.dial_top_label)
     val backoffLabel = stringResource(R.string.dial_backoff_label)
     val cardio = stringResource(R.string.dial_cardio)
+    val logOnPhone = stringResource(R.string.dial_log_on_phone)
     val cardioStart = stringResource(R.string.dial_cardio_start)
     val cardioHoldToStop = stringResource(R.string.dial_cardio_hold_to_stop)
     val cardioStop = stringResource(R.string.dial_cardio_stop)
@@ -1133,7 +1173,7 @@ internal fun rememberDialCopy(): DialCopy {
             topLabel = topLabel,
             backoffLabel = backoffLabel,
             cardio = cardio,
-            cardioStart = cardioStart,
+            cardioStart = cardioStart, logOnPhone = logOnPhone,
             cardioHoldToStop = cardioHoldToStop,
             cardioStop = cardioStop,
             timedRepStop = timedRepStop,

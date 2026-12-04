@@ -31,6 +31,29 @@ class MainCardioParcelRestoreTest {
         nextDayLine = "Day B, Run", note = "Saved note", cardio = run,
     )
 
+    @Test fun consoleDraftRestoresUnderItsOwnKeyWithoutChangingLegacyLayouts() {
+        val block = cloud.trotter.log.strength.domain.model.CardioBlock(cloud.trotter.log.strength.domain.model.CardioActivity.TREADMILL_RUN,
+            listOf(cloud.trotter.log.strength.domain.model.CardioSetSpec(cloud.trotter.log.strength.domain.model.CardioRole.WORK,
+                cloud.trotter.log.strength.domain.model.Measure.Time(1500))))
+        val console = ConsoleLogDraft.create(7, "A", block, cloud.trotter.log.strength.domain.units.DistanceUnit.MI)
+            .copy(effort = "EASY", note = "draft", committing = true, startedAt = 1_000, completedAt = 1_501_000,
+                custom = listOf(CustomDraft("Calories", "120")))
+        val handle = SavedStateHandle(mapOf(DayViewModel.KEY_CONSOLE_LOG to console, "day_cardio_run" to MainCardioRunParcel(run),
+            "day_cardio_run_distance" to CardioRunDistance(run.runId, 0, "5000")))
+        val parcel = Parcel.obtain()
+        try {
+            parcel.writeBundle(handle.savedStateProvider().saveState())
+            parcel.writeInt(417)
+            parcel.setDataPosition(0)
+            val restored = SavedStateHandle.createHandle(parcel.readBundle(ConsoleLogDraft::class.java.classLoader), null)
+            assertEquals(console, restored.get<ConsoleLogDraft>(DayViewModel.KEY_CONSOLE_LOG))
+            assertEquals(run, restored.get<CardioRun>("day_cardio_run"))
+            assertEquals("5000", restored.get<CardioRunDistance>("day_cardio_run_distance")?.text)
+            assertEquals(417, parcel.readInt())
+            assertEquals(parcel.dataSize(), parcel.dataPosition())
+        } finally { parcel.recycle() }
+    }
+
     @Test
     fun mainLayoutsLeaveFollowingRunsAndValuesUnread() {
         val parcel = Parcel.obtain()

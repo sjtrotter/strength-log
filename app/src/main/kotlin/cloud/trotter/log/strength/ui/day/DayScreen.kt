@@ -105,6 +105,16 @@ fun DayScreen(
     pastCardioCollision: Boolean = false,
     gpsNotice: cloud.trotter.log.strength.run.GpsNotice? = null,
     sprintTimeDraft: SprintTimeDraft? = null,
+    pastConsoleNumbers: ConsoleNumbersDraft? = null,
+    onPastConsoleNumbers: (ConsoleNumbersDraft) -> Unit = {},
+    consoleState: ConsoleLogState? = null,
+    consoleOpen: Boolean = false,
+    consoleSaving: Boolean = false,
+    consoleFailed: Boolean = false,
+    consoleCollision: Boolean = false,
+    onConsoleChange: (ConsoleLogDraft) -> Unit = {},
+    onConsoleSave: () -> Unit = {},
+    onConsoleDismiss: () -> Unit = {},
 ) {
     val diagLog = LocalDiagLog.current
     val presentation = when {
@@ -167,7 +177,7 @@ fun DayScreen(
     // Only the newest removal can be undone against the current row indices.
     val openOffer = removedSets.lastOrNull()
     val openSheet = state.openSheet
-    val countHostFree = sprintTimeDraft == null && state.warmUp == null && state.coolDown == null && !state.startSheet && pastCardio == null && !showEditSheet && openSheet == null &&
+    val countHostFree = sprintTimeDraft == null && state.warmUp == null && state.coolDown == null && !state.startSheet && pastCardio == null && !consoleOpen && !showEditSheet && openSheet == null &&
         noteCardId == null &&
         !confirmingEndCardio && !confirmingPartialFinish && !confirmingClearChecks && !confirmingUntickChecks && state.pendingPlanSwap == null
     LaunchedEffect(state.timedRep?.requestsSheet, countHostFree) {
@@ -179,7 +189,7 @@ fun DayScreen(
         if (cardioRequestsSheet && countHostFree) actions.onOpenCardioDistance()
     }
     val dayBackProgress = rememberBackGestureProgress(
-        enabled = onBack != null && sprintTimeDraft == null && state.warmUp == null && state.coolDown == null && pastCardio == null &&
+        enabled = onBack != null && sprintTimeDraft == null && state.warmUp == null && state.coolDown == null && pastCardio == null && !consoleOpen &&
             !showEditSheet && openSheet == null && !confirmingEndCardio &&
             noteCardId == null && !confirmingPartialFinish &&
             !confirmingClearChecks && !confirmingUntickChecks && state.pendingPlanSwap == null && !state.startSheet,
@@ -404,11 +414,14 @@ fun DayScreen(
     sprintTimeDraft?.let {
         SprintTimeSheet(it, actions.onSprintTimeDraft, actions.onSaveSprintTime, actions.onDismissSprintTime)
     }
+    if (consoleOpen && consoleState != null) ConsoleSheet(consoleState, onConsoleChange, onConsoleSave, onConsoleDismiss,
+        saving = consoleSaving, saveFailed = consoleFailed, collision = consoleCollision)
     pastCardio?.let {
         CardioEntrySheet(it, stringResource(R.string.cardio_log_past), nowMillis,
             actions.onPastCardioChange, actions.onSavePastCardio, actions.onDismissPastCardio,
             saveFailed = pastCardioSaveFailed, saving = pastCardioSaving, collision = pastCardioCollision,
-            effort = pastCardioEffort, onEffort = onPastCardioEffort)
+            effort = pastCardioEffort, onEffort = onPastCardioEffort,
+            consoleNumbers = pastConsoleNumbers, onConsoleNumbers = onPastConsoleNumbers)
     }
 
     if (showEditSheet) {
@@ -474,7 +487,7 @@ fun DayScreen(
 
     if (state.startSheet) StartWorkoutSheet(state.viewDayId.orEmpty(), state.dayIndex, actions.onConfirmStart, actions.onDismissStart)
 
-    if (sprintTimeDraft == null && openSheet == null && !showEditSheet && pastCardio == null && noteCardId == null && !state.startSheet &&
+    if (sprintTimeDraft == null && openSheet == null && !showEditSheet && pastCardio == null && !consoleOpen && noteCardId == null && !state.startSheet &&
         !confirmingEndCardio && !confirmingPartialFinish && !confirmingClearChecks && !confirmingUntickChecks && state.pendingPlanSwap == null) {
         if (state.warmUp != null) RoutineSheetHost(RoutineKind.WARM_UP, state.warmUp, state.dayIndex, nowMillis, actions)
         else state.coolDown?.let { RoutineSheetHost(RoutineKind.COOL_DOWN, it, state.dayIndex, nowMillis, actions) }
@@ -592,7 +605,6 @@ data class DayActions(
     val onRequestCardioDistance: (CardioSetAction) -> Unit = {},
     val onCardioDistanceChange: (String) -> Unit = {},
     val onCardioReadingChange: (String) -> Unit = {},
-    val onCardioRunDistanceChange: (String) -> Unit = {},
     val onSaveCardioDistance: (CardioSetAction) -> Unit = {},
     val onRetryCardioSave: () -> Unit = {},
     val onCardioScreenLive: (Boolean) -> Unit = {},

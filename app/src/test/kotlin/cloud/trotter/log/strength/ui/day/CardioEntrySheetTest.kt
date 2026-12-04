@@ -52,6 +52,26 @@ class CardioEntrySheetTest {
     private fun endError(end: Long): String = "Ends at " + Instant.ofEpochMilli(end).atZone(ZoneId.systemDefault())
         .format(DateTimeFormatter.ofPattern("HH:mm", Locale.US)) + ", after now"
 
+    @Test fun `console fields on a machine past session require RPE and save numbers`() {
+        val now = 1_800_000_000_000L
+        var numbers by mutableStateOf(ConsoleNumbersDraft.create(CardioActivity.TREADMILL_RUN, DistanceUnit.MI))
+        var effort by mutableStateOf<cloud.trotter.log.strength.domain.progression.CardioEffort?>(null)
+        val draft = CardioEntryDraft(CardioActivity.TREADMILL_RUN, now - 1_500_000, 1500)
+        rule.setContent { AppTheme {
+            CardioEntrySheet(draft, "Log past session", { now }, {}, {}, {},
+                consoleNumbers = numbers, onConsoleNumbers = { numbers = it }, effort = effort, onEffort = { effort = it })
+        } }
+        rule.onNodeWithText("Speed (mph)").performScrollTo().performTextReplacement("6.0")
+        rule.onNodeWithText("Incline (%)").performScrollTo().performTextReplacement("1")
+        rule.onNodeWithText("Save").assertIsNotEnabled()
+        rule.onNodeWithText("Easy").performClick()
+        rule.onNodeWithText("Save").assertIsEnabled()
+        rule.runOnIdle {
+            assertEquals(1.0, numbers.readout(draft.activity)?.numbers?.get(cloud.trotter.log.strength.domain.model.MachineNumber.INCLINE))
+            assertEquals(false, numbers.readout(draft.activity)?.planned)
+        }
+    }
+
     @Test @Config(qualifiers = "w360dp-h720dp")
     fun `ends after now shows under the start time without scrolling`() {
         val noon = LocalDate.of(2026, 11, 9).atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()

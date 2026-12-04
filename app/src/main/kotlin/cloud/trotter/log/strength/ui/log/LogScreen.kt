@@ -1,5 +1,8 @@
 package cloud.trotter.log.strength.ui.log
 
+import cloud.trotter.log.strength.ui.day.ConsoleNumberLines
+import cloud.trotter.log.strength.ui.day.ConsoleNumbersDraft
+
 import cloud.trotter.log.strength.ui.day.receipt.spokenSides
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
@@ -121,6 +124,8 @@ import cloud.trotter.log.strength.ui.day.CardioSummary
 @Composable
 fun LogScreen(
     state: LogUiState, actions: LogActions,
+    cardioEditNumbers: ConsoleNumbersDraft? = null,
+    onCardioEditNumbers: (ConsoleNumbersDraft) -> Unit = {},
     cardioEditGps: CardioEditGps? = null,
     cardioEditReading: CardioReadingInput? = null,
 ) {
@@ -289,6 +294,7 @@ fun LogScreen(
                 completedAt = state.cardioEditCompletedAt ?: draft.completedAt,
                 gps = cardioEditGps, reading = cardioEditReading, onReadingChange = actions.onCardioEditReadingChange,
                 onDistanceEdited = actions.onCardioEditDistanceTyped,
+                consoleNumbers = cardioEditNumbers, onConsoleNumbers = onCardioEditNumbers,
             )
         }
     }
@@ -325,6 +331,7 @@ private fun CardioSessionCard(item: SessionListItem, showPlanNames: Boolean, onE
                 } else roleName(set.spec.role)
                 CardioLegLines(set, distanceUnitFor(item.activity), label)
             }
+            ConsoleNumberLines(item.console, item.activity)
         }
         if (item.note.isNotBlank()) {
             Text(item.note, color = TextSecondary, style = MaterialTheme.typography.bodyMedium)

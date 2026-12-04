@@ -1,5 +1,6 @@
 package cloud.trotter.log.strength.data
 
+import cloud.trotter.log.strength.domain.model.allows
 import cloud.trotter.log.strength.domain.diag.DiagLog
 import cloud.trotter.log.strength.data.mapping.withSides
 import androidx.room.withTransaction
@@ -956,6 +957,11 @@ class TrackerRepository(
         }
         require(session.activity == null || CardioActivity.entries.any { it.name == session.activity }) {
             "cardio activity must be stored as CardioActivity.name"
+        }
+        session.activity?.let { name ->
+            val activity = CardioActivity.valueOf(name)
+            require(sets.all { it.allows(activity) }) { "incompatible activity and cardio set" }
+            require(session.consoleJson?.let { ConsoleReadoutJson.decode(it).allows(activity) } != false)
         }
         session.consoleJson?.let { ConsoleReadoutJson.decode(it).validate(sets) }
         val ownerId = session.planId

@@ -358,6 +358,22 @@ internal fun CardioReceiptRowItem(
         SkippedReceiptRow(name)
         return
     }
+    if (activity == CardioActivity.STAIR_CLIMBER) {
+        val seconds = row.intervals.sumOf { it.elapsedSeconds }
+        val skipped = row.intervals.all { it.status == CardioSetStatus.SKIPPED }
+        val value = if (skipped) stringResource(R.string.cardio_skipped) else cloud.trotter.log.strength.domain.units.ClockText.minutesSeconds(seconds)
+        ExpandableReceiptRow(rowKey, name, "$name. $value", row.intervals.size > 1, dayIndex, null,
+            values = { Text(value, style = MaterialTheme.typography.headlineSmall) },
+            children = {
+                row.intervals.forEachIndexed { index, interval ->
+                    val text = if (interval.status == CardioSetStatus.SKIPPED) stringResource(R.string.cardio_skipped)
+                        else cloud.trotter.log.strength.domain.units.ClockText.minutesSeconds(interval.elapsedSeconds)
+                    ReceiptSetLine(index, text, text, dayIndex, null)
+                }
+                if (row.recoverySeconds.isNotEmpty()) ReceiptAfter(recoveryText(row.recoverySeconds), recoveryText(row.recoverySeconds, spoken = true))
+            })
+        return
+    }
     val hasEstimatedDistance = distanceEstimated || sets.any { it.status != CardioSetStatus.SKIPPED && it.estimatedDistance() }
     val pace = if (!hasEstimatedDistance && activity != null && row.role == CardioRole.WORK && bestInterval(row) != null) {
         CardioPace.of(activity, row.intervals.mapIndexedNotNull { index, interval ->

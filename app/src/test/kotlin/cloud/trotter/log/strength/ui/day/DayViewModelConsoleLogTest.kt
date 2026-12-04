@@ -487,4 +487,53 @@ class DayViewModelConsoleLogTest {
         assertEquals("GOOD", session.effort)
     }
 
+    @Test fun `stairs commit estimated steps and never start a timer`() = runTest(dispatcher) {
+        prepare()
+        val stairs = block.copy(activity = CardioActivity.STAIR_CLIMBER)
+        repo.replaceProgram(Program(listOf(ProgramDay("A", "Stairs", "", emptyList(), cardioBlock = stairs))))
+        val vm = readyVm()
+        vm.changeConsoleLog(open(vm).copy(effort = "GOOD", numbers = listOf(NumberDraft("STEP_RATE", "60"))))
+        vm.saveConsoleLog()
+        runCurrent()
+        val session = repo.history.cardioSessionsFlow.first().single()
+        assertEquals("STAIR_CLIMBER", session.activity)
+        val console = ConsoleReadoutJson.decode(requireNotNull(session.consoleJson))
+        assertEquals(1500, console.steps)
+        assertTrue(console.stepsEstimated)
+        assertTrue(console.planned)
+        assertNull(console.totalMetres)
+        assertNull(repo.history.cardioSetsFor(session.id).single().metres)
+        assertFalse(vm.executionActive)
+        assertNotNull(vm.finisher.receipt.value)
+    }
+
+    @Test fun `stairs past session restores steps under its own key and requires effort`() = runTest(dispatcher) {
+        prepare()
+        repo.replaceProgram(Program(listOf(ProgramDay("A", "Stairs", "", emptyList(),
+            cardioBlock = block.copy(activity = CardioActivity.STAIR_CLIMBER)))))
+        val handle = SavedStateHandle()
+        val first = readyVm(handle)
+        first.openPastCardio()
+        runCurrent()
+        first.changePastConsoleSteps(ConsoleStepsDraft("1200"))
+        first.viewModelScope.cancel()
+        val parcel = Parcel.obtain()
+        val restoredHandle = try {
+            parcel.writeBundle(handle.savedStateProvider().saveState())
+            parcel.setDataPosition(0)
+            SavedStateHandle.createHandle(parcel.readBundle(ConsoleStepsDraft::class.java.classLoader), null)
+        } finally { parcel.recycle() }
+        val vm = readyVm(restoredHandle)
+        assertEquals(ConsoleStepsDraft("1200"), vm.pastConsoleSteps.value)
+        vm.savePastCardio()
+        runCurrent()
+        assertTrue(repo.history.cardioSessionsFlow.first().isEmpty())
+        vm.setPastCardioEffort(CardioEffort.GOOD)
+        vm.savePastCardio()
+        runCurrent()
+        val session = repo.history.cardioSessionsFlow.first().single()
+        assertEquals(ConsoleReadout(steps = 1200), ConsoleReadoutJson.decode(requireNotNull(session.consoleJson)))
+        assertNull(repo.history.cardioSetsFor(session.id).single().metres)
+    }
+
 }

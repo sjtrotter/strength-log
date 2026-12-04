@@ -8,6 +8,7 @@ import cloud.trotter.log.strength.domain.model.ReadingSource
 import cloud.trotter.log.strength.domain.model.Measure
 import cloud.trotter.log.strength.domain.units.ClockText
 import cloud.trotter.log.strength.data.serialization.ConsoleReadoutJson
+import cloud.trotter.log.strength.domain.model.allows
 import cloud.trotter.log.strength.domain.model.CardioActivity
 import cloud.trotter.log.strength.domain.model.CardioRole
 import cloud.trotter.log.strength.domain.model.CardioSetResult
@@ -293,6 +294,17 @@ object HistoryCsvReader {
     private fun parseCardioSummary(cells: CardioCells, zone: ZoneId): PreviewCardioSession {
         val completedAt = cells.completedAt(zone)
         val seconds = cells.integer(HistoryField.SECONDS, 0..86_400)
+        val activity = Csv.deneutralizeFormula(cells.optional(HistoryField.ACTIVITY)).ifBlank { null }
+        val console = cells.console()
+        try {
+            if (activity != null && console != null) {
+                CardioActivity.entries.firstOrNull { it.name == activity }?.let { known ->
+                    require(ConsoleReadoutJson.decode(console).allows(known)) { "incompatible activity and console" }
+                }
+            }
+        } catch (error: IllegalArgumentException) {
+            throw CsvImportError.MalformedRow(cells.line, error.message ?: "invalid console", error)
+        }
         return PreviewCardioSession(
             dayId = cells.dayId(),
             mode = Csv.deneutralizeFormula(cells.required(HistoryField.CARDIO_MODE)).trim().ifBlank { "OUTDOOR_RUN" },
@@ -302,8 +314,8 @@ object HistoryCsvReader {
             completedAt = completedAt,
             seconds = seconds,
             stepsCompleted = cells.integer(HistoryField.STEPS_COMPLETED, 0..Int.MAX_VALUE),
-            activity = Csv.deneutralizeFormula(cells.optional(HistoryField.ACTIVITY)).ifBlank { null },
-            consoleJson = cells.console(),
+            activity = activity,
+            consoleJson = console,
         )
     }
 
@@ -346,6 +358,7 @@ object HistoryCsvReader {
             },
             readingSource = cells.optional(HistoryField.READING_SOURCE).takeIf { it.isNotBlank() }?.let(ReadingSource::valueOf),
         )
+        require(result.allows(activity)) { "incompatible activity and cardio set" }
         ParsedCardioSet(
             line = cells.line,
             key = listOf(cells.required(HistoryField.DATE), cells.required(HistoryField.WORKOUT_NAME),
@@ -385,7 +398,7 @@ object HistoryCsvReader {
 
         fun session(): PreviewCardioSession {
             first.consoleJson?.let { text ->
-                try { ConsoleReadoutJson.decode(text).validate(sets) } catch (error: IllegalArgumentException) {
+                try { ConsoleReadoutJson.decode(text).also { require(it.allows(first.activity)) }.validate(sets) } catch (error: IllegalArgumentException) {
                     throw CsvImportError.MalformedRow(first.line, error.message ?: "invalid console", error)
                 }
             }

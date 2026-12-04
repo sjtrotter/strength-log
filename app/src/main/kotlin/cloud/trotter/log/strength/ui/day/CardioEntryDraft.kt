@@ -20,6 +20,7 @@ data class CardioEntryDraft(
     val completedAt: Long get() = startedAt + seconds * 1_000L
     fun valid(nowMillis: Long, completedAt: Long = this.completedAt): Boolean =
         seconds in 1..ManualCardio.MAX_SECONDS &&
+            (activity != CardioActivity.STAIR_CLIMBER || metresText.isBlank()) &&
             (metresText.isBlank() || (metresText.all(Char::isDigit) && (metres ?: 0) in 1..ManualCardio.MAX_METRES)) &&
             completedAt <= nowMillis
 }

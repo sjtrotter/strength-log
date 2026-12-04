@@ -78,6 +78,7 @@ import cloud.trotter.log.strength.domain.library.TrackingType
 import cloud.trotter.log.strength.domain.library.tracking
 import cloud.trotter.log.strength.domain.progression.CardioMeasures
 import cloud.trotter.log.strength.domain.model.ProgressMeasure
+import cloud.trotter.log.strength.domain.model.CardioActivity
 import cloud.trotter.log.strength.domain.model.CardioRole
 import cloud.trotter.log.strength.domain.model.Equipment
 import cloud.trotter.log.strength.domain.model.Measure
@@ -196,6 +197,7 @@ internal fun DayEditPages(
             if (index != null) {
                 CardioSetPage(
                     draft = draft.sets[index],
+                    activity = draft.activity,
                     unit = distanceUnitFor(draft.activity),
                     onChange = { set -> actions.onCardioDraft(draft.copy(sets = draft.sets.mapIndexed { i, old -> if (i == index) set else old })) },
                     onSave = actions.onSaveCardio,
@@ -776,7 +778,7 @@ internal fun CardioBlockPage(
                 cancelLabel = stringResource(R.string.day_edit_cancel_button), onCancel = onBack)
         },
     ) {
-        CardioActivityField(draft.activity, { onChange(draft.copy(activity = it)) })
+        CardioActivityField(draft.activity, { onChange(draft.copy(activity = it)) }, allows = draft.block()::allows)
         Text(stringResource(R.string.cardio_edit_start_from), style = MaterialTheme.typography.titleSmall)
         CardioTemplate.entries.forEach { template ->
             TextButton(onClick = { onChange(draft.startFrom(template)) }) {
@@ -818,6 +820,7 @@ internal fun CardioSetPage(
     onChange: (CardioSetDraft) -> Unit,
     onSave: () -> Unit,
     onBack: () -> Unit,
+    activity: CardioActivity? = null,
 ) {
     AppSheetLayout(
         title = { PickerHeader(stringResource(R.string.cardio_edit_set), onBack) },
@@ -838,25 +841,28 @@ internal fun CardioSetPage(
         }
         Text(stringResource(R.string.cardio_edit_end))
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            listOf(true, false).forEachIndexed { index, isTime ->
+            val ends = if (activity == CardioActivity.STAIR_CLIMBER) listOf(true) else listOf(true, false)
+            ends.forEachIndexed { index, isTime ->
                 SegmentedButton(
                     selected = draft.endIsTime == isTime, onClick = { onChange(draft.copy(endIsTime = isTime)) },
-                    shape = SegmentedButtonDefaults.itemShape(index, 2),
+                    shape = SegmentedButtonDefaults.itemShape(index, ends.size),
                     label = { Text(stringResource(if (isTime) R.string.cardio_edit_time else R.string.cardio_edit_distance)) },
                 )
             }
         }
         CardioMeasureNumber(draft.endIsTime, draft, unit, onChange)
-        val aimLabel = stringResource(R.string.cardio_edit_aim)
-        ListItem(
-            headlineContent = { Text(aimLabel) },
-            supportingContent = { Text(stringResource(if (draft.endIsTime) R.string.sheet_aim_distance else R.string.sheet_aim_time)) },
-            trailingContent = {
-                Switch(checked = draft.hasAim, onCheckedChange = { onChange(draft.copy(hasAim = it)) },
-                    modifier = Modifier.semantics { contentDescription = aimLabel })
-            },
-        )
-        if (draft.hasAim) CardioMeasureNumber(!draft.endIsTime, draft, unit, onChange)
+        if (activity != CardioActivity.STAIR_CLIMBER) {
+            val aimLabel = stringResource(R.string.cardio_edit_aim)
+            ListItem(
+                headlineContent = { Text(aimLabel) },
+                supportingContent = { Text(stringResource(if (draft.endIsTime) R.string.sheet_aim_distance else R.string.sheet_aim_time)) },
+                trailingContent = {
+                    Switch(checked = draft.hasAim, onCheckedChange = { onChange(draft.copy(hasAim = it)) },
+                        modifier = Modifier.semantics { contentDescription = aimLabel })
+                },
+            )
+            if (draft.hasAim) CardioMeasureNumber(!draft.endIsTime, draft, unit, onChange)
+        }
         val hardLabel = stringResource(R.string.cardio_edit_hard)
         ListItem(
             headlineContent = { Text(hardLabel) },

@@ -21,7 +21,7 @@ import kotlinx.serialization.json.jsonObject
 class CardioBlockJsonTest {
     @Test
     fun `all activities roles measures and optional aims round trip deterministically`() {
-        CardioActivity.entries.forEach { activity ->
+        CardioActivity.entries.filter { it != CardioActivity.STAIR_CLIMBER }.forEach { activity ->
             val block = CardioBlock(activity, listOf(
                 CardioSetSpec(CardioRole.WARMUP, Measure.Time(1)),
                 CardioSetSpec(CardioRole.WORK, Measure.Distance(200_000), Measure.Time(86_400), hard = true),
@@ -110,4 +110,14 @@ class CardioBlockJsonTest {
             CardioBlockJson.encode(block),
         )
     }
+    @Test fun `stairs round trip timed roles and reject distance blocks`() {
+        val stairs = CardioBlock(CardioActivity.STAIR_CLIMBER, CardioRole.entries.map { CardioSetSpec(it, Measure.Time(120)) })
+        val json = CardioBlockJson.encode(stairs)
+        assertEquals(stairs, CardioBlockJson.decode(json))
+        val bad = CardioBlockJson.encode(CardioBlock(CardioActivity.ROWER, listOf(CardioSetSpec(CardioRole.WORK, Measure.Distance(500)))))
+            .replace("ROWER", "STAIR_CLIMBER")
+        assertNull(CardioBlockJson.decode(bad))
+        assertFailsWith<IllegalArgumentException> { CardioBlockJson.validate(bad) }
+    }
+
 }

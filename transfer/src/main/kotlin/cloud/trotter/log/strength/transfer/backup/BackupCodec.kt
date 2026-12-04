@@ -33,6 +33,7 @@ import cloud.trotter.log.strength.domain.library.ExerciseLibrary
 import cloud.trotter.log.strength.domain.library.TrackingType
 import cloud.trotter.log.strength.domain.progression.CardioMeasures
 import cloud.trotter.log.strength.domain.model.ProgressMeasure
+import cloud.trotter.log.strength.domain.model.allows
 import cloud.trotter.log.strength.domain.model.CardioActivity
 import cloud.trotter.log.strength.domain.model.CardioSetResult
 import cloud.trotter.log.strength.domain.model.CardioSetStatus
@@ -119,6 +120,7 @@ class BackupCodec(private val maxBytes: Long = DEFAULT_MAX_BYTES) {
             )))
         } else raw
 
+        if (version in 1..36) requireV37ShapesAbsent(obj)
         if (version in 1..35) {
             (obj["cardioSessions"] as? JsonArray)?.forEach { value ->
                 val session = value as? JsonObject ?: return@forEach
@@ -182,12 +184,32 @@ class BackupCodec(private val maxBytes: Long = DEFAULT_MAX_BYTES) {
             // program shape is valid and how it restores. A newer version is
             // still rejected loudly rather than silently misread.
             1, 2, 3, 4 -> withLegacyUnknownBodyweight(decodeCurrent(requireLegacySessionBodyweights(obj), version))
-            5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35,
+            5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36,
             CURRENT_SCHEMA_VERSION -> decodeCurrent(obj, version)
             else -> throw BackupError.UnsupportedSchemaVersion(version, CURRENT_SCHEMA_VERSION)
         }
         validate(document)
         return document
+    }
+
+    private fun requireV37ShapesAbsent(root: JsonObject) {
+        fun visit(value: JsonElement) {
+            when (value) {
+                is JsonArray -> value.forEach(::visit)
+                is JsonObject -> {
+                    if ((value["activity"] as? JsonPrimitive)?.content == "STAIR_CLIMBER") {
+                        throw BackupError.Inconsistent("stair climber requires schema v37")
+                    }
+                    value.forEach { (key, child) ->
+                        if (key in listOf("cardioBlockJson", "cardioWorkingJson", "goalJson") && child is JsonPrimitive && child.isString) {
+                            runCatching { json.parseToJsonElement(child.content) }.getOrNull()?.let(::visit)
+                        } else visit(child)
+                    }
+                }
+                else -> Unit
+            }
+        }
+        visit(root)
     }
 
     /** Check before legacy shaping discards future fields, without changing old payload parsing (#644). */
@@ -1105,7 +1127,9 @@ class BackupCodec(private val maxBytes: Long = DEFAULT_MAX_BYTES) {
             }
             session.console?.let { text ->
                 decodePayload("console in session ${session.id}") {
-                    ConsoleReadoutJson.decode(text).validate(session.sets.map { set ->
+                    ConsoleReadoutJson.decode(text).also { console ->
+                        session.activity?.let { require(console.allows(CardioActivity.valueOf(it))) }
+                    }.validate(session.sets.map { set ->
                         CardioSetResult(CardioBlockJson.decodeSet(set.specJson), CardioSetStatus.valueOf(set.status),
                             set.elapsedSeconds, set.metres, set.distanceSource?.let(DistanceSource::valueOf))
                     })
@@ -1125,7 +1149,7 @@ class BackupCodec(private val maxBytes: Long = DEFAULT_MAX_BYTES) {
                         metresAtEnd = if (version >= 27) set.metresAtEnd else null,
                         secondsAtEnd = if (version >= 27) set.secondsAtEnd else null,
                         readingSource = if (version >= 27) set.readingSource?.let(ReadingSource::valueOf) else null,
-                    )
+                    ).also { row -> session.activity?.let { require(row.allows(CardioActivity.valueOf(it))) } }
                 }
             }
         }

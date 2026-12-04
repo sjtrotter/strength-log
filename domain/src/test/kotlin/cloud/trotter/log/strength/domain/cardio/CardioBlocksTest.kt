@@ -30,6 +30,7 @@ class CardioBlocksTest {
             CardioActivity.STATIONARY_BIKE to CardioMode.LOW_IMPACT,
             CardioActivity.ELLIPTICAL to CardioMode.LOW_IMPACT,
             CardioActivity.ROWER to CardioMode.LOW_IMPACT,
+            CardioActivity.STAIR_CLIMBER to CardioMode.LOW_IMPACT,
         )
         assertEquals(CardioActivity.entries.toSet(), expected.keys)
         expected.forEach { (activity, mode) -> assertEquals(mode, CardioBlocks.legacyModeOf(activity)) }
@@ -74,7 +75,7 @@ class CardioBlocksTest {
         assertEquals(CardioActivity.TREADMILL_RUN, CardioBlocks.activityOf(CardioMode.TREADMILL))
         assertEquals(CardioActivity.STATIONARY_BIKE, CardioBlocks.activityOf(CardioMode.LOW_IMPACT))
         assertNull(CardioBlocks.activityOf(CardioMode.NONE))
-        CardioActivity.entries.forEach {
+        CardioActivity.entries.filter { it != CardioActivity.STAIR_CLIMBER }.forEach {
             assertEquals(it, CardioBlocks.fromLegacy(easy, false, it).activity)
         }
     }

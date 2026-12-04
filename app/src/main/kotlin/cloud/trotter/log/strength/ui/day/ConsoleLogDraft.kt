@@ -78,13 +78,16 @@ data class ConsoleLogState(
     val total: MachineEstimate.Estimate?, val atGoal: MachineEstimate.Estimate?,
     val distanceText: String, val atGoalText: String, val floor: Int, val valid: Boolean,
     val overDistance: Boolean, val historyCount: Int,
+    val stepsText: String = "", val stepsEstimate: MachineEstimate.Estimate? = null,
 ) {
-    val showTotal: Boolean get() = draft.block.sets.size == 1 || results.any { it.status != CardioSetStatus.SKIPPED && it.metres == null }
+    val showTotal: Boolean get() = draft.block.activity != CardioActivity.STAIR_CLIMBER &&
+        (draft.block.sets.size == 1 || results.any { it.status != CardioSetStatus.SKIPPED && it.metres == null })
 }
 
 internal fun consoleLogState(draft: ConsoleLogDraft, history: List<MachineEstimate.Past> = emptyList()): ConsoleLogState {
     val block = draft.block
     val unit = draft.unit
+    val stairs = block.activity == CardioActivity.STAIR_CLIMBER
     fun metres(text: String): Int? = text.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 && it <= unit.fromMetres(200_000) }
         ?.let(unit::toMetres)?.takeIf { it in 1..200_000 }
     fun seconds(text: String): Int? = parseSheetDuration(text)?.toInt()?.takeIf { it in 1..86_400 }
@@ -103,16 +106,20 @@ internal fun consoleLogState(draft: ConsoleLogDraft, history: List<MachineEstima
     val single = block.sets.singleOrNull()
     val planned = (single?.end as? Measure.Time)?.seconds ?: 0
     val input = MachineEstimate.Input(block.activity, planned, time, true, numbers[MachineNumber.SPEED],
-        numbers[MachineNumber.SPLIT]?.toInt(), null, numbers[MachineNumber.LEVEL],
+        numbers[MachineNumber.SPLIT]?.toInt(), numbers[MachineNumber.STEP_RATE], numbers[MachineNumber.LEVEL],
         metres(draft.atGoalText).takeIf { draft.atGoalEdited && (time ?: 0) > planned },
         metres(draft.distanceText).takeIf { draft.distanceEdited }, history)
-    val totalEstimate = if (single?.end is Measure.Time && !draft.distanceEdited) MachineEstimate.total(input) else null
-    val goalEstimate = if (single?.end is Measure.Time && !draft.atGoalEdited && (time ?: 0) > planned) MachineEstimate.atGoal(input) else null
+    val stepsEstimate = if (stairs && !draft.stepsEdited) MachineEstimate.total(input.copy(steady = single != null,
+        plannedSeconds = if (single != null) planned else block.sets.sumOf { (it.end as Measure.Time).seconds }, atGoal = null, total = null)) else null
+    val stepsText = if (draft.stepsEdited) draft.stepsText else stepsEstimate?.value?.toString().orEmpty()
+    val steps = stepsText.toIntOrNull()?.takeIf { it in 1..100_000 }
+    val totalEstimate = if (!stairs && single?.end is Measure.Time && !draft.distanceEdited) MachineEstimate.total(input) else null
+    val goalEstimate = if (!stairs && single?.end is Measure.Time && !draft.atGoalEdited && (time ?: 0) > planned) MachineEstimate.atGoal(input) else null
     val distanceText = if (draft.distanceEdited) draft.distanceText else totalEstimate?.value?.let(unit::inputText).orEmpty()
     val goalText = if (draft.atGoalEdited) draft.atGoalText else goalEstimate?.value?.let(unit::inputText).orEmpty()
     // Keep canonical estimates: display precision must never round the clamp away.
-    val total = if (draft.distanceEdited) metres(distanceText) else totalEstimate?.value
-    val goal = if (draft.atGoalEdited) metres(goalText) else goalEstimate?.value
+    val total = if (stairs) null else if (draft.distanceEdited) metres(distanceText) else totalEstimate?.value
+    val goal = if (stairs) null else if (draft.atGoalEdited) metres(goalText) else goalEstimate?.value
     val over = single?.end is Measure.Time && (time ?: 0) > planned && goal != null && total != null && goal > total
     val rounds = consoleRounds(block)
     fun checked(index: Int): Boolean = if (rounds == null) draft.setChecks.getOrElse(index) { false } else when {
@@ -155,9 +162,10 @@ internal fun consoleLogState(draft: ConsoleLogDraft, history: List<MachineEstima
     }
     val floor = if (single == null) results.sumOf { it.elapsedSeconds } else 1
     val showTotal = single == null && results.any { it.status != CardioSetStatus.SKIPPED && it.metres == null }
-    val console = ConsoleReadout(planned = true, totalMetres = total.takeIf { showTotal }, numbers = numbers, custom = custom)
+    val console = ConsoleReadout(planned = true, totalMetres = total.takeIf { showTotal }, steps = steps.takeIf { stairs },
+        stepsEstimated = stairs && stepsEstimate != null, numbers = numbers, custom = custom)
     val singleEnd = single?.end
-    val fieldsValid = draft.numbers.all { it.text.isBlank() || numbers.containsKey(MachineNumber.valueOf(it.key)) } &&
+    val fieldsValid = (!stairs || stepsText.isBlank() || steps != null) && draft.numbers.all { it.text.isBlank() || numbers.containsKey(MachineNumber.valueOf(it.key)) } &&
         draft.custom.count { it.text.isNotBlank() } == custom.size &&
         (single == null && !showTotal || distanceText.isBlank() || total != null) &&
         (single?.end !is Measure.Time || (time ?: 0) <= planned || goalText.isBlank() || goal != null) &&
@@ -173,7 +181,7 @@ internal fun consoleLogState(draft: ConsoleLogDraft, history: List<MachineEstima
         }
     return ConsoleLogState(draft, results, console, totalEstimate, goalEstimate, distanceText, goalText, floor,
         fieldsValid && !over && time != null && time >= floor && draft.effort in listOf("EASY", "GOOD", "HARD") &&
-            (rounds == null || draft.rounds != null && draft.rounds in 0..rounds.count), over, MachineEstimate.historyCount(input))
+            (rounds == null || draft.rounds != null && draft.rounds in 0..rounds.count), over, MachineEstimate.historyCount(input), stepsText, stepsEstimate)
 }
 
 /** Number fields used by past entry and History have a separate saved-state value. */
@@ -203,3 +211,15 @@ data class ConsoleNumbersDraft(val numbers: List<NumberDraft>, val custom: List<
 
 @Parcelize
 data class MachineBlockDraft(val planId: Long, val dayId: String, val sourceBlockJson: String, val blockJson: String) : Parcelable
+
+@Parcelize
+data class ConsoleStepsDraft(val text: String = "", val estimated: Boolean = false) : Parcelable {
+    val steps: Int? get() = text.toIntOrNull()?.takeIf { it in 1..100_000 }
+    val valid: Boolean get() = text.isBlank() || steps != null
+    fun apply(console: ConsoleReadout): ConsoleReadout = console.copy(steps = steps, stepsEstimated = estimated && steps != null)
+
+    companion object {
+        fun from(console: ConsoleReadout?): ConsoleStepsDraft =
+            ConsoleStepsDraft(console?.steps?.toString().orEmpty(), console?.stepsEstimated == true)
+    }
+}

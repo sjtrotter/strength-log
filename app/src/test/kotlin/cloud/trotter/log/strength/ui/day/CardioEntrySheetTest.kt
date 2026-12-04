@@ -295,4 +295,18 @@ class CardioEntrySheetTest {
         rule.onNodeWithText("Couldn't save the session.").assertIsDisplayed()
         rule.onNodeWithText("Save").assertIsEnabled()
     }
+    @Test fun `stairs past session and History entry show steps in place of distance`() {
+        var steps by mutableStateOf(ConsoleStepsDraft("1200", estimated = true))
+        val draft = CardioEntryDraft(CardioActivity.STAIR_CLIMBER, now - 1_500_000, 1500)
+        rule.setContent { AppTheme {
+            CardioEntrySheet(draft, "Edit cardio session", { now }, {}, {}, {}, startEditable = false,
+                consoleSteps = steps, onConsoleSteps = { steps = it })
+        } }
+        rule.onNodeWithText("Distance (mi)").assertDoesNotExist()
+        rule.onNodeWithText("Steps").performScrollTo().performTextReplacement("1300")
+        rule.runOnIdle { assertEquals(ConsoleStepsDraft("1300"), steps) }
+        rule.onNodeWithText("Estimated").assertDoesNotExist()
+        rule.onNodeWithText("Save").assertIsEnabled()
+    }
+
 }

@@ -535,6 +535,7 @@ internal fun DayRoute(
     val receiptSetCounts by viewModel.finisher.receiptSetCounts.collectAsStateWithLifecycle()
     val receiptProgress by viewModel.finisher.progressState.collectAsStateWithLifecycle()
     val receiptMutation by viewModel.finisher.mutation.collectAsStateWithLifecycle()
+    val pastConsoleSteps by viewModel.pastConsoleSteps.collectAsStateWithLifecycle()
     val pastConsoleNumbers by viewModel.pastConsoleNumbers.collectAsStateWithLifecycle()
     val pastCardioEffort by viewModel.pastCardioEffort.collectAsStateWithLifecycle()
     val finish by viewModel.finisher.attempt.collectAsStateWithLifecycle()
@@ -731,6 +732,7 @@ internal fun DayRoute(
             onUndoChanges = viewModel.finisher::undoChanges, onRoughDay = viewModel.finisher::setRoughDay,
             onCardioEffort = viewModel.finisher::setCardioEffort,
             onAcceptReplan = viewModel.finisher::acceptReplan,
+            pastConsoleSteps = pastConsoleSteps, onPastConsoleSteps = viewModel::changePastConsoleSteps,
             pastConsoleNumbers = pastConsoleNumbers, onPastConsoleNumbers = viewModel::changePastConsoleNumbers,
             pastCardioEffort = pastCardioEffort, onPastCardioEffort = viewModel::setPastCardioEffort,
             finish = finish,
@@ -937,10 +939,12 @@ private fun LogRoute(
             viewModel.shareHandled()
         }
     }
+    val cardioEditSteps by viewModel.cardioEditSteps.collectAsStateWithLifecycle()
     val cardioEditNumbers by viewModel.cardioEditNumbers.collectAsStateWithLifecycle()
     val cardioEditGps by viewModel.cardioEditGps.collectAsStateWithLifecycle()
     val cardioEditReading by viewModel.cardioEditReading.collectAsStateWithLifecycle()
     LogScreen(
+        cardioEditSteps = cardioEditSteps, onCardioEditSteps = viewModel::changeCardioEditSteps,
         cardioEditNumbers = cardioEditNumbers, onCardioEditNumbers = viewModel::changeCardioEditNumbers,
         cardioEditGps = cardioEditGps, cardioEditReading = cardioEditReading,
         state = state,

@@ -124,4 +124,22 @@ class ConsoleSheetTest {
         rule.onNodeWithText("At least 6:40 for 4 sets").assertExists()
         rule.onNodeWithText("Save").assertIsNotEnabled()
     }
+    @Test fun `stairs show steps no distance and editing clears estimate`() {
+        val stairs = block.copy(activity = CardioActivity.STAIR_CLIMBER)
+        show(ConsoleLogDraft.create(1, "A", stairs, DistanceUnit.MI).copy(secondsText = "27:00", effort = "EASY",
+            numbers = listOf(NumberDraft("LEVEL", "8"), NumberDraft("STEP_RATE", "60"))))
+        rule.onNodeWithTag("console-distance").assertDoesNotExist()
+        rule.onNodeWithTag("console-at-goal").assertDoesNotExist()
+        input("console-steps").assertTextContains("1620")
+        rule.onNodeWithContentDescription("Estimated from 60 steps/min").assertExists()
+        input("console-steps").performTextReplacement("1600")
+        rule.onNodeWithContentDescription("Estimated from 60 steps/min").assertDoesNotExist()
+        rule.runOnIdle {
+            assertEquals(1600, consoleLogState(current).console?.steps)
+            assertFalse(requireNotNull(consoleLogState(current).console).stepsEstimated)
+            assertNull(consoleLogState(current).results.single().metres)
+        }
+        rule.onNodeWithText("Save").assertIsEnabled()
+    }
+
 }

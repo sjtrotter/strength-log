@@ -495,4 +495,13 @@ class ProgressionCardioTest {
         val ctx = Progression.CardioContext(1000, ProgressMeasure.TIME, 25)
         assertEquals(block(time(396)), Progression.cardioAtStart(block(time(450)), null, recent, null, ctx))
     }
+    @Test fun `stair session grows by TIME`() {
+        val stairs = CardioBlock(CardioActivity.STAIR_CLIMBER, listOf(time(1200)))
+        assertEquals(setOf(ProgressMeasure.TIME), CardioMeasures.available(stairs))
+        assertEquals(ProgressMeasure.TIME, CardioMeasures.defaultMeasure(stairs))
+        val next = finish(stairs).block
+        assertEquals(stairs.copy(sets = listOf(time(1260))), next)
+        assertTrue(next.allows(CardioActivity.STAIR_CLIMBER))
+    }
+
 }

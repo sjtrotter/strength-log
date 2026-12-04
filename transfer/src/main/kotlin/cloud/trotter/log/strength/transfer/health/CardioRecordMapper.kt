@@ -30,6 +30,7 @@ object CardioRecordMapper {
                 CardioActivity.STATIONARY_BIKE -> ExerciseSessionRecord.EXERCISE_TYPE_BIKING_STATIONARY
                 CardioActivity.ELLIPTICAL -> ExerciseSessionRecord.EXERCISE_TYPE_ELLIPTICAL
                 CardioActivity.ROWER -> ExerciseSessionRecord.EXERCISE_TYPE_ROWING_MACHINE
+                CardioActivity.STAIR_CLIMBER -> ExerciseSessionRecord.EXERCISE_TYPE_STAIR_CLIMBING_MACHINE
             }
         } else when (session.decodedCardioMode()) {
             CardioMode.OUTDOOR_RUN -> ExerciseSessionRecord.EXERCISE_TYPE_RUNNING

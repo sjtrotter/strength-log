@@ -19,6 +19,7 @@ class BackupV36Test {
     private val json = ConsoleReadoutJson.encode(ConsoleReadout(planned = true,
         numbers = mapOf(MachineNumber.LEVEL to 8.0), custom = listOf(CustomNumber("a;=\"b,c", 2.5))))
     private fun document(console: String? = json) = BackupDocument(
+        schemaVersion = 36,
         settings = SettingsBackup(200, 40, "INTERMEDIATE", weightUnit = "LB", wizardComplete = true),
         cardioSessions = listOf(CardioSessionBackup(12, "A", "TREADMILL", false, "Run", 1000, 1621000, 1620, 1,
             activity = "TREADMILL_RUN", console = console, sets = listOf(CardioSetResultBackup(13,
@@ -55,7 +56,7 @@ class BackupV36Test {
             assertFailsWith<BackupError.Inconsistent> { codec.decode(codec.encode(document().copy(schemaVersion = version))) }
         }
         assertFailsWith<BackupError.UnsupportedSchemaVersion> {
-            codec.decode(codec.encode(document()).replace("\"schemaVersion\":36", "\"schemaVersion\":37"))
+            codec.decode(codec.encode(document().copy(schemaVersion = CURRENT_SCHEMA_VERSION + 1)))
         }
     }
 

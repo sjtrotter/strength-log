@@ -41,9 +41,10 @@ import kotlinx.serialization.Serializable
  * v33 carries each-side results: a session set's left and right, and sides inside set payloads.
  * v34 carries each slot's load source; legacy strength credits are discarded on read.
  * v35 carries fitness-test goals and benchmark results with their rules.
- * v36 carries console readouts, estimated distance sources and the stair climber.
+ * v36 carries console readouts and estimated distance sources.
+ * v37 carries the stair climber.
  */
-const val CURRENT_SCHEMA_VERSION: Int = 36
+const val CURRENT_SCHEMA_VERSION: Int = 37
 
 /** The domain's own rest-timer defaults, so [SettingsBackup]'s v3 defaults are
  *  read from the one place that owns them rather than restated as literals. */

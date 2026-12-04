@@ -28,6 +28,8 @@ data class LogUiState(
     val cardioEdit: CardioEntryDraft? = null,
     val cardioEditCompletedAt: Long? = null,
     val cardioEditSaving: Boolean = false,
+    val cardioEditAllowedActivities: Set<CardioActivity> = CardioActivity.entries.toSet(),
+    val cardioEditSaveFailed: Boolean = false,
 )
 
 /**

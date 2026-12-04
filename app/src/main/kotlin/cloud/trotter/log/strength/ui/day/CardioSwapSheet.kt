@@ -16,6 +16,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import cloud.trotter.log.strength.R
+import cloud.trotter.log.strength.domain.model.CardioBlock
 import cloud.trotter.log.strength.domain.model.CardioActivity
 import cloud.trotter.log.strength.ui.components.AppModalBottomSheet
 import cloud.trotter.log.strength.ui.components.SheetCommitButton
@@ -26,6 +27,7 @@ internal fun CardioSwapSheet(
     current: CardioActivity,
     onSwap: (CardioActivity, CardioTemplate?) -> Unit,
     onBack: () -> Unit,
+    block: CardioBlock? = null,
 ) {
     var activity by rememberSaveable { mutableStateOf(current) }
     var template by rememberSaveable { mutableStateOf<CardioTemplate?>(null) }
@@ -40,7 +42,7 @@ internal fun CardioSwapSheet(
             }
         },
         body = {
-            CardioActivityField(activity, { activity = it })
+            CardioActivityField(activity, { activity = it }, allows = { block?.allows(it) != false })
             Text(stringResource(R.string.cardio_edit_start_from), style = MaterialTheme.typography.titleSmall)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 CardioTemplate.entries.forEach { choice ->

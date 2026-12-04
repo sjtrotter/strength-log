@@ -228,6 +228,7 @@ object JournalBuilder {
             if (date < start || date >= end) continue
             val activity = session.resolvedActivity() ?: continue
             val family = CardioFamily.of(activity)
+            if (family == CardioFamily.STAIRS) continue
             val results = sets[session.id].orEmpty()
             val performed = results.filter { it.status != CardioSetStatus.SKIPPED }
             val console = session.consoleJson?.let(ConsoleReadoutJson::decode)

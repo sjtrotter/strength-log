@@ -87,14 +87,19 @@ internal fun ConsoleSheet(state: ConsoleLogState, onChange: (ConsoleLogDraft) ->
                     count, formatCardioTime(state.floor), count), color = MaterialTheme.colorScheme.error)
             }
             val end = single?.end
-            if (end is Measure.Time && seconds > end.seconds) {
+            if (block.activity != CardioActivity.STAIR_CLIMBER && end is Measure.Time && seconds > end.seconds) {
                 val label = stringResource(R.string.console_distance_at, formatCardioTime(end.seconds), unit.symbol) +
                     single.aim?.let { " · " + stringResource(R.string.workout_cardio_aim, measureText(it, block.activity)) }.orEmpty()
                 ConsoleNumeric("console-at-goal", state.atGoalText, label, saving, unit = unit,
                     onChange = { onChange(draft.copy(atGoalText = it, atGoalEdited = true)) })
                 EstimateLine(state.atGoal, state)
             }
-            if (state.showTotal) {
+            if (block.activity == CardioActivity.STAIR_CLIMBER) {
+                ConsoleStepsField(ConsoleStepsDraft(state.stepsText, state.stepsEstimate != null), saving) {
+                    onChange(draft.copy(stepsText = it.text, stepsEdited = true))
+                }
+                EstimateLine(state.stepsEstimate, state)
+            } else if (state.showTotal) {
                 ConsoleNumeric("console-distance", state.distanceText, stringResource(R.string.cardio_distance_label, unit.symbol), saving, unit = unit,
                     onChange = { onChange(draft.copy(distanceText = it, distanceEdited = true)) })
                 EstimateLine(state.total, state)
@@ -130,7 +135,9 @@ private fun EstimateLine(estimate: MachineEstimate.Estimate?, state: ConsoleLogS
         MachineEstimate.Source.READING -> if (estimate == state.atGoal) stringResource(R.string.console_estimated_from_total, state.distanceText, draft.unit.symbol)
             else stringResource(R.string.console_estimated_from_reading, state.atGoalText, draft.unit.symbol,
                 formatCardioTime((draft.block.sets.single().end as Measure.Time).seconds))
-        MachineEstimate.Source.RATE -> if (draft.block.activity == CardioActivity.ROWER) {
+        MachineEstimate.Source.RATE -> if (draft.block.activity == CardioActivity.STAIR_CLIMBER) {
+            stringResource(R.string.console_estimated_from_step_rate, draft.numbers.firstOrNull { it.key == MachineNumber.STEP_RATE.name }?.text.orEmpty())
+        } else if (draft.block.activity == CardioActivity.ROWER) {
             stringResource(R.string.console_estimated_from_split, draft.numbers.firstOrNull { it.key == MachineNumber.SPLIT.name }?.text.orEmpty())
         } else stringResource(R.string.console_estimated_from_speed,
             draft.numbers.firstOrNull { it.key == MachineNumber.SPEED.name }?.text.orEmpty(),
@@ -220,4 +227,28 @@ internal fun ConsoleNumberLines(console: ConsoleReadout?, activity: CardioActivi
     } + console.custom.map { it.name + " " + numberText(it.value) }
     if (values.isNotEmpty()) Text(values.joinToString(" · "), style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+internal fun ConsoleStepsField(draft: ConsoleStepsDraft, saving: Boolean, onChange: (ConsoleStepsDraft) -> Unit) {
+    val label = stringResource(R.string.cardio_steps)
+    NumericSetField(identity = "console-steps", value = draft.steps?.toDouble() ?: 0.0,
+        label = label, field = label, partnerName = null, modifier = Modifier.fillMaxWidth().testTag("console-steps"),
+        minimum = 0.0, maximum = 100_000.0, step = { 10.0 }, enabled = !saving,
+        onChange = { onChange(ConsoleStepsDraft(it.toInt().takeIf { count -> count > 0 }?.toString().orEmpty())) },
+        textOverride = draft.text, onTextChange = { onChange(ConsoleStepsDraft(it)) }, isError = !draft.valid)
+}
+
+@Composable
+internal fun stepsText(steps: Int, estimated: Boolean): String {
+    val value = stringResource(R.string.cardio_steps_value, String.format(java.util.Locale.US, "%,d", steps))
+    return if (estimated) stringResource(R.string.cardio_distance_about, value) else value
+}
+
+@Composable
+internal fun ConsoleStepsLine(console: ConsoleReadout?) {
+    val steps = console?.steps ?: return
+    val line = stepsText(steps, console.stepsEstimated)
+    val spoken = if (console.stepsEstimated) stringResource(R.string.cardio_distance_estimated, line) else line
+    Text(line, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.semantics { contentDescription = spoken })
 }

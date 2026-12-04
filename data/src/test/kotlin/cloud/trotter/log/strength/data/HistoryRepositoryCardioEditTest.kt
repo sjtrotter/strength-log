@@ -336,4 +336,26 @@ class HistoryRepositoryCardioEditTest {
         assertEquals(row.copy(metres = 5600, distanceSource = DistanceSource.MANUAL), history.cardioSetsFor(id).single())
         assertEquals("MANUAL", db.cardioSetResultDao().forSession(id).single().distanceSource)
     }
+    @Test fun `History refuses changing a distance session to stairs without mutating it`() = runTest {
+        val id = insert()
+        val session = history.cardioSession(id)
+        val rows = history.cardioSetsFor(id)
+        val failure = runCatching { history.updateCardioSession(id, CardioActivity.STAIR_CLIMBER, 2413, null, "Changed") }.exceptionOrNull()
+        assertTrue(failure is IllegalArgumentException)
+        assertEquals(session, history.cardioSession(id))
+        assertEquals(rows, history.cardioSetsFor(id))
+    }
+
+    @Test fun `History edits stair steps and clears the estimate marker`() = runTest {
+        val id = insert(listOf(ManualCardio.result(1200, null)))
+        val session = requireNotNull(history.cardioSession(id))
+        db.cardioSessionDao().update(session.copy(activity = "STAIR_CLIMBER", consoleJson = ConsoleReadoutJson.encode(
+            ConsoleReadout(planned = true, steps = 1200, stepsEstimated = true))))
+        history.updateCardioSession(id, CardioActivity.STAIR_CLIMBER, 1500, null, "", console = ConsoleReadout(steps = 1400))
+        val changed = requireNotNull(history.cardioSession(id))
+        assertEquals(ConsoleReadout(planned = true, steps = 1400), ConsoleReadoutJson.decode(requireNotNull(changed.consoleJson)))
+        assertEquals(Measure.Time(1200), history.cardioSetsFor(id).single().spec.end)
+        assertNull(history.cardioSetsFor(id).single().metres)
+    }
+
 }

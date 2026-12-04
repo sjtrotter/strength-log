@@ -155,4 +155,23 @@ class ConsoleLogDraftTest {
         val reading = rate.copy(secondsText = "27:00", atGoalText = "4000", atGoalEdited = true)
         assertEquals(MachineEstimate.Source.READING, consoleLogState(reading, history).total?.source)
     }
+    @Test fun `stairs estimate steps from history and never populate distance`() {
+        val stairs = timed.copy(activity = CardioActivity.STAIR_CLIMBER)
+        val base = draft(stairs).copy(numbers = listOf(NumberDraft("LEVEL", "8")))
+        val history = listOf(MachineEstimate.Past(8.0, 1500, 1200))
+        val state = consoleLogState(base, history)
+        assertTrue(state.valid)
+        assertEquals("1200", state.stepsText)
+        assertEquals(1200, state.console?.steps)
+        assertTrue(requireNotNull(state.console).stepsEstimated)
+        assertNull(state.results.single().metres)
+        assertNull(state.results.single().metresAtEnd)
+        assertNull(state.console?.totalMetres)
+        val cleared = consoleLogState(base.copy(stepsEdited = true), history)
+        assertNull(cleared.console?.steps)
+        assertFalse(requireNotNull(cleared.console).stepsEstimated)
+        assertFalse(consoleLogState(base.copy(stepsText = "100001", stepsEdited = true)).valid)
+        assertFalse(consoleLogState(base.copy(effort = null), history).valid)
+    }
+
 }

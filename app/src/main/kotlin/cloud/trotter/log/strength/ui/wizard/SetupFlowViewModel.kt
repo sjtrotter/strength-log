@@ -247,11 +247,14 @@ class SetupFlowViewModel @Inject constructor(
     fun setGoalSeconds(value: Int?) = update { it.copy(goalSeconds = value) }
     fun setTestScore(value: Int?) = update { it.copy(testScore = value) }
     fun setRecent(metres: Int?, seconds: Int?) = update { it.copy(recentMetres = metres, recentSeconds = seconds) }
-    fun setLongestByDistance(value: Boolean) = update { it.copy(longestByDistance = value) }
+    fun setLongestByDistance(value: Boolean) = update { it.copy(longestByDistance = value && it.activity != CardioActivity.STAIR_CLIMBER) }
     fun setLongest(value: Int?) = update {
         if (it.longestByDistance) it.copy(longestMetres = value) else it.copy(longestSeconds = value)
     }
-    fun setActivity(value: CardioActivity) = update { it.copy(activity = value) }
+    fun setActivity(value: CardioActivity) = update {
+        if (value == CardioActivity.STAIR_CLIMBER) it.copy(activity = value, longestByDistance = false, longestMetres = null)
+        else it.copy(activity = value)
+    }
     fun setMarathonBest(value: Int?) = update { it.copy(marathonBestSeconds = value) }
     fun setTogether(value: BothAnswers.Together) = update { it.copy(together = value) }
     fun setStrengthBlocks(value: Int) = update { it.copy(strengthBlocks = value.coerceIn(0, 2)) }

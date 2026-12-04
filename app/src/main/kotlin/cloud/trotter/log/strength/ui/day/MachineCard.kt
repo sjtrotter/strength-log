@@ -17,7 +17,7 @@ import cloud.trotter.log.strength.domain.model.*
 import cloud.trotter.log.strength.ui.components.distanceUnitFor
 import cloud.trotter.log.strength.ui.theme.DisplayXl
 
-data class MachineLastTime(val seconds: Int, val metres: Int?, val estimated: Boolean, val level: Double?)
+data class MachineLastTime(val seconds: Int, val metres: Int?, val estimated: Boolean, val level: Double?, val steps: Int? = null)
 
 @Composable
 internal fun MachinePrescription(block: CardioBlock, lastTime: MachineLastTime?, nextTime: CardioNextTime?, onNextTime: (CardioBlock) -> Unit,
@@ -139,6 +139,7 @@ private fun ScheduleRow(round: String, work: String, recovery: String) {
 @Composable
 internal fun machineLastTimeText(last: MachineLastTime, activity: CardioActivity): String {
     val parts = listOfNotNull(last.level?.let { stringResource(R.string.machine_level, numberText(it)) }, formatCardioTime(last.seconds),
+        last.steps?.let { stepsText(it, last.estimated) },
         last.metres?.let { if (last.estimated) stringResource(R.string.cardio_distance_about, estimatedDistanceText(it, distanceUnitFor(activity)))
         else distanceUnitFor(activity).format(it) })
     return stringResource(R.string.machine_last_time, parts.joinToString(" · "))

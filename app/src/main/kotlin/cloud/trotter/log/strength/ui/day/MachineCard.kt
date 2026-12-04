@@ -8,6 +8,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -33,7 +34,7 @@ internal fun MachinePrescription(block: CardioBlock, lastTime: MachineLastTime?,
                 header?.invoke()
                 Text(stringResource(R.string.machine_schedule_pair, work, formatCardioTime(rounds.work), recovery.lowercase(),
                     formatCardioTime(rounds.recovery)), style = MaterialTheme.typography.titleMedium, maxLines = 1)
-                Text(stringResource(R.string.machine_rounds_total, rounds.count, block.plannedTimeDetail()), style = MaterialTheme.typography.titleMedium)
+                Text(pluralStringResource(R.plurals.machine_rounds_total, rounds.count, rounds.count, block.plannedTimeDetail()), style = MaterialTheme.typography.titleMedium)
                 Text(effort, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 MachineAfter(block.activity, lastTime, nextTime, onNextTime)
             }
@@ -48,7 +49,7 @@ internal fun MachinePrescription(block: CardioBlock, lastTime: MachineLastTime?,
             Text(measureText(single.end, block.activity), style = if (landscape) MaterialTheme.typography.headlineLarge else DisplayXl)
             single.aim?.let { Text(stringResource(R.string.workout_cardio_aim, measureText(it, block.activity)), style = MaterialTheme.typography.titleLarge) }
         } else if (rounds != null) {
-            Text(stringResource(R.string.machine_schedule_rounds, work, formatCardioTime(rounds.work), recovery.lowercase(),
+            Text(pluralStringResource(R.plurals.machine_schedule_rounds, rounds.count, work, formatCardioTime(rounds.work), recovery.lowercase(),
                 formatCardioTime(rounds.recovery), rounds.count, block.plannedTimeDetail()), style = MaterialTheme.typography.titleLarge)
         }
         Text(effort, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)

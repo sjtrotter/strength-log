@@ -33,6 +33,7 @@ import androidx.core.content.ContextCompat
 import androidx.wear.compose.foundation.BasicSwipeToDismissBox
 import androidx.wear.remote.interactions.RemoteActivityHelper
 import cloud.trotter.log.strength.domain.sync.ExerciseSwapDelta
+import cloud.trotter.log.strength.domain.sync.SyncCodec
 import cloud.trotter.log.strength.domain.sync.CardioDelta
 import cloud.trotter.log.strength.domain.cardio.CardioIntervals
 import cloud.trotter.log.strength.domain.sync.SetEditDelta
@@ -106,9 +107,10 @@ fun WearApp(
     var cardioStartedAtElapsed by rememberSaveable(cardioDayId) { mutableLongStateOf(0L) }
     var cardioStartedAtBoot by rememberSaveable(cardioDayId) { mutableIntStateOf(0) }
     var cardioPlanId by rememberSaveable(cardioDayId) { mutableStateOf<Long?>(null) }
+    var retiredCardioJson by rememberSaveable { mutableStateOf<String?>(null) }
     val machineCardio = snapshot?.machineCardio == true
-    LaunchedEffect(machineCardio) {
-        if (machineCardio) {
+    LaunchedEffect(machineCardio, cardioStartedAtElapsed, retiredCardioJson) {
+        if (machineCardio && cardioStartedAtElapsed > 0L && retiredCardioJson == null) {
             restController.disarm()
             val suggestion = snapshot?.cardio
             if (cardioStartedAtElapsed > 0L && suggestion != null && cardioDayId != null) {
@@ -117,16 +119,25 @@ fun WearApp(
                 val progress = cardioProgress(CardioIntervals.plan(suggestion, suggestion.fiveK ?: false), anchors,
                     SystemClock.elapsedRealtime(), wall, android.provider.Settings.Global.getInt(context.contentResolver, android.provider.Settings.Global.BOOT_COUNT, 0))
                 suggestion.mode?.let { mode ->
-                    buildCardioDelta(cardioDayId, mode, suggestion.hard, suggestion.label, anchors, progress, wall)?.let(client::sendCardio)
+                    buildCardioDelta(cardioDayId, mode, suggestion.hard, suggestion.label, anchors, progress, wall,
+                        retiredMachine = true)?.let { retiredCardioJson = SyncCodec.encodeCardioQueue(listOf(it)) }
                 }
             }
+        }
+    }
+    LaunchedEffect(retiredCardioJson) {
+        val json = retiredCardioJson ?: return@LaunchedEffect
+        val delta = SyncCodec.decodeCardioQueue(json).single()
+        queueRetiredCardio(delta, client::sendCardio)
+        if (cardioStartedAtWall == delta.startedAt && cardioPlanId == delta.planId) {
             cardioStartedAtElapsed = 0L
             cardioStartedAtWall = 0L
             cardioStartedAtBoot = 0
             cardioPlanId = null
         }
+        retiredCardioJson = null
     }
-    val cardioAnchors = cardioStartedAtElapsed.takeIf { it > 0L && !machineCardio }?.let {
+    val cardioAnchors = cardioStartedAtElapsed.takeIf { it > 0L && !machineCardio && retiredCardioJson == null }?.let {
         CardioAnchors(cardioStartedAtWall, it, cardioStartedAtBoot, cardioPlanId)
     }
     var savedCardioSets by rememberSaveable(stateSaver = cardioSetStateSaver) {
@@ -156,7 +167,7 @@ fun WearApp(
     )
 
     fun startCardio() {
-        if (machineCardio || timedRep != null || cardioSets?.ownsExecution == true) return
+        if (machineCardio || retiredCardioJson != null || timedRep != null || cardioSets?.ownsExecution == true) return
         cardioPlanId = snapshot?.planId
         cardioStartedAtWall = System.currentTimeMillis()
         cardioStartedAtElapsed = SystemClock.elapsedRealtime()

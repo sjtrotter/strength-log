@@ -26,6 +26,7 @@ data class ConsoleLogDraft(
     val effort: String? = null, val note: String = "", val committing: Boolean = false,
     val startedAt: Long? = null, val completedAt: Long? = null, val sessionId: Long? = null,
     val unitName: String = DistanceUnit.MI.name,
+    val timeEdited: Boolean = false,
 ) : Parcelable {
     val block: CardioBlock get() = requireNotNull(CardioBlockJson.decode(blockJson))
     val unit: DistanceUnit get() = DistanceUnit.forActivity(DistanceUnit.valueOf(unitName), block.activity)
@@ -34,7 +35,7 @@ data class ConsoleLogDraft(
         fun create(planId: Long, dayId: String, block: CardioBlock, unit: DistanceUnit,
                    previous: ConsoleReadout? = null): ConsoleLogDraft {
             val rounds = consoleRounds(block)
-            val shown = previous?.numbers?.keys?.toList() ?: machineStarters(block.activity)
+            val shown = previous?.numbers?.keys?.toList()?.takeIf { it.isNotEmpty() } ?: machineStarters(block.activity)
             return ConsoleLogDraft(planId, dayId, CardioBlockJson.encode(block),
                 if (block.sets.size > 1 || block.openEnded) formatCardioTime(block.sets.sumOf {
                     (it.end as? Measure.Time)?.seconds ?: (it.aim as? Measure.Time)?.seconds ?: 0
@@ -155,12 +156,13 @@ internal fun consoleLogState(draft: ConsoleLogDraft, history: List<MachineEstima
     val floor = if (single == null) results.sumOf { it.elapsedSeconds } else 1
     val showTotal = single == null && results.any { it.status != CardioSetStatus.SKIPPED && it.metres == null }
     val console = ConsoleReadout(planned = true, totalMetres = total.takeIf { showTotal }, numbers = numbers, custom = custom)
+    val singleEnd = single?.end
     val fieldsValid = draft.numbers.all { it.text.isBlank() || numbers.containsKey(MachineNumber.valueOf(it.key)) } &&
         draft.custom.count { it.text.isNotBlank() } == custom.size &&
         (single == null && !showTotal || distanceText.isBlank() || total != null) &&
         (single?.end !is Measure.Time || (time ?: 0) <= planned || goalText.isBlank() || goal != null) &&
         (single?.end !is Measure.Distance || total != null) &&
-        (single?.end !is Measure.Distance || (total ?: 0) <= single.end.metres || draft.atGoalText.isBlank() ||
+        (singleEnd !is Measure.Distance || (total ?: 0) <= singleEnd.metres || draft.atGoalText.isBlank() ||
             seconds(draft.atGoalText)?.let { it <= (time ?: 0) } == true) &&
         results.indices.all { index ->
             val row = results[index]

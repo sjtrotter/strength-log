@@ -1612,11 +1612,21 @@
     <string name="machine_effort_hard">Hard effort: a few words at a time</string>
     <string name="machine_last_time">Last time: %1$s</string>
     <string name="machine_level">level %1$s</string>
-    <string name="machine_schedule_rounds">%1$s %2$s, %3$s %4$s · %5$d rounds · %6$s</string>
+    <plurals name="machine_schedule_rounds">
+        <item quantity="one">%1$s %2$s, %3$s %4$s · %5$d round · %6$s</item>
+        <item quantity="other">%1$s %2$s, %3$s %4$s · %5$d rounds · %6$s</item>
+    </plurals>
     <string name="machine_schedule_done">Done at %1$s</string>
     <string name="machine_rounds_completed">Rounds completed</string>
     <string name="machine_of_rounds">of %1$d</string>
-    <string name="machine_time_floor">At least %1$s for %2$d rounds</string>
+    <plurals name="machine_set_time_floor">
+        <item quantity="one">At least %1$s for %2$d set</item>
+        <item quantity="other">At least %1$s for %2$d sets</item>
+    </plurals>
+    <plurals name="machine_time_floor">
+        <item quantity="one">At least %1$s for %2$d round</item>
+        <item quantity="other">At least %1$s for %2$d rounds</item>
+    </plurals>
     <string name="machine_run">Run</string>
     <string name="machine_walk">Walk</string>
     <string name="machine_hard">Hard</string>
@@ -1660,7 +1670,10 @@
     </plurals>
     <string name="machine_schedule_aim">%1$s aim %2$s</string>
     <string name="machine_schedule_pair">%1$s %2$s, %3$s %4$s</string>
-    <string name="machine_rounds_total">%1$d rounds · %2$s</string>
+    <plurals name="machine_rounds_total">
+        <item quantity="one">%1$d round · %2$s</item>
+        <item quantity="other">%1$d rounds · %2$s</item>
+    </plurals>
     <string name="console_damper">Level (damper)</string>
     <string name="console_level_value">Level %1$s</string>
     <string name="console_incline_value">incline %1$s%%</string>

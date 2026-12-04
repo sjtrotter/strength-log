@@ -359,7 +359,7 @@ internal fun CardioReceiptRowItem(
         return
     }
     val hasEstimatedDistance = distanceEstimated || sets.any { it.status != CardioSetStatus.SKIPPED && it.estimatedDistance() }
-    val pace = if (!hasEstimatedDistance && console?.totalMetres == null && activity != null && row.role == CardioRole.WORK && bestInterval(row) != null) {
+    val pace = if (!hasEstimatedDistance && !cloud.trotter.log.strength.domain.model.sessionDistanceEstimated(sets, console) && activity != null && row.role == CardioRole.WORK && bestInterval(row) != null) {
         CardioPace.of(activity, row.intervals.mapIndexedNotNull { index, interval ->
             val set = sets.getOrNull(index)
             if (interval.status == CardioSetStatus.SKIPPED || set?.timing != null ||

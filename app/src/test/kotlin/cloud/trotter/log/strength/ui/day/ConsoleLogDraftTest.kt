@@ -14,6 +14,13 @@ class ConsoleLogDraftTest {
         listOf(CardioSetSpec(CardioRole.WORK, Measure.Time(60)), CardioSetSpec(CardioRole.RECOVERY, Measure.Time(90)))
     }.flatten())
 
+    @Test fun `empty last time numbers show the activity starters`() {
+        val previous = ConsoleReadout(planned = true)
+        val draft = ConsoleLogDraft.create(1, "A", timed, DistanceUnit.M, previous)
+        assertEquals(machineStarters(timed.activity).map { it.name }, draft.numbers.map { it.key })
+        assertTrue(draft.numbers.all { it.text.isEmpty() })
+    }
+
     @Test fun `aims keep the card schedule but use individual readings in the sheet`() {
         val aimed = ladder.copy(sets = ladder.sets.map { if (it.role == CardioRole.WORK) it.copy(aim = Measure.Distance(200)) else it })
         assertEquals(10, machineRounds(aimed)?.count)

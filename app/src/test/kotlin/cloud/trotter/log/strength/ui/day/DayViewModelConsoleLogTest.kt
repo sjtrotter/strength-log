@@ -229,7 +229,7 @@ class DayViewModelConsoleLogTest {
         assertFalse(restored.consoleCollision.value)
     }
 
-    @Test fun `acknowledgment mismatch shows collision and retains stamped draft`() = runTest(dispatcher) {
+    @Test fun `acknowledgment mismatch keeps values and allows editing and saving with fresh stamps`() = runTest(dispatcher) {
         val plan = prepare()
         val vm = readyVm()
         val draft = open(vm).copy(effort = "EASY")
@@ -241,9 +241,25 @@ class DayViewModelConsoleLogTest {
         vm.saveConsoleLog()
         runCurrent()
         assertTrue(vm.consoleCollision.value)
-        assertTrue(requireNotNull(vm.consoleDraft.value).committing)
+        assertTrue(vm.consoleFailed.value)
+        val recovered = requireNotNull(vm.consoleDraft.value)
+        assertFalse(recovered.committing)
+        assertNull(recovered.startedAt)
+        assertNull(recovered.completedAt)
+        assertEquals(draft, recovered)
         assertEquals(1, repo.history.cardioSessionsFlow.first().size)
         assertTrue(diagnostics.events.none { it.kind == "console_log" })
+        vm.dismissConsoleLog()
+        vm.openConsoleLog()
+        runCurrent()
+        vm.changeConsoleLog(requireNotNull(vm.consoleDraft.value).copy(secondsText = "26:00", note = "recovered"))
+        vm.saveConsoleLog()
+        runCurrent()
+        assertNull(vm.consoleDraft.value)
+        assertFalse(vm.consoleCollision.value)
+        val saved = repo.history.cardioSessionsFlow.first().single { it.note == "recovered" }
+        assertEquals(now - 1560_000L, saved.startedAt)
+        assertEquals(1560, saved.seconds)
     }
 
     @Test fun `history from same activity supplies estimate and rate and reading take precedence`() = runTest(dispatcher) {
@@ -263,6 +279,93 @@ class DayViewModelConsoleLogTest {
         runCurrent()
         assertEquals(cloud.trotter.log.strength.domain.cardio.MachineEstimate.Source.READING, vm.consoleState.value?.total?.source)
     }
+    @Test fun `console Save keeps an open strength workout until Finish`() = runTest(dispatcher) {
+        val plan = prepare(mixed = true)
+        repo.startRun(plan, "A")
+        val vm = readyVm()
+        vm.changeConsoleLog(open(vm).copy(effort = "GOOD"))
+        vm.saveConsoleLog()
+        runCurrent()
+        assertNull(vm.finisher.receipt.value)
+        assertNotNull(repo.openRunFlow.first())
+        assertTrue(vm.uiState.value.canFinish)
+        vm.completeDay()
+        runCurrent()
+        assertNotNull(vm.finisher.receipt.value)
+    }
+
+    @Test fun `selecting a Cancel kept drafts own day keeps its values and another day clears it`() = runTest(dispatcher) {
+        val plan = prepare()
+        val handle = SavedStateHandle(mapOf(DayViewModel.KEY_VIEW_SELECTION to DaySelection(plan, "B")))
+        val vm = readyVm(handle)
+        val draft = ConsoleLogDraft.create(plan, "A", block, DistanceUnit.MI).copy(note = "keep", secondsText = "26:00")
+        // Restore the kept draft and select its day before the old day flow catches up.
+        handle[DayViewModel.KEY_CONSOLE_LOG] = draft
+        vm.selectDay(DaySelection(plan, "A"))
+        runCurrent()
+        assertEquals(draft, vm.consoleDraft.value)
+        assertFalse(vm.consoleOpen.value)
+        vm.selectDay(DaySelection(plan, "B"))
+        runCurrent()
+        assertNull(vm.consoleDraft.value)
+    }
+
+    @Test fun `missing day after stamping fails and resets the draft for editing`() = runTest(dispatcher) {
+        prepare()
+        val vm = readyVm()
+        val draft = open(vm).copy(effort = "GOOD", note = "keep")
+        vm.changeConsoleLog(draft)
+        beforeProgramRead = {
+            assertTrue(requireNotNull(vm.consoleDraft.value).committing)
+            repo.replaceProgram(Program(listOf(ProgramDay("B", "Lifting", "", listOf(ProgramExercise("bb_bench"))))))
+        }
+        vm.saveConsoleLog()
+        runCurrent()
+        assertTrue(vm.consoleFailed.value)
+        assertFalse(vm.consoleSaving.value)
+        assertTrue(vm.consoleOpen.value)
+        assertEquals(draft, vm.consoleDraft.value)
+        vm.changeConsoleLog(requireNotNull(vm.consoleDraft.value).copy(note = "editable"))
+        assertEquals("editable", vm.consoleDraft.value?.note)
+        assertTrue(repo.history.cardioSessionsFlow.first().isEmpty())
+    }
+
+    private suspend fun seedEstimate(plan: Long, daysAgo: Int, level: Double, metres: Int,
+                                     role: CardioRole = CardioRole.WORK) {
+        val completed = now - daysAgo * 86_400_000L
+        repo.logCardioSession(cloud.trotter.log.strength.data.db.entity.CardioSessionEntity(dayId = null,
+            mode = "TREADMILL", hard = false, label = "Treadmill run", startedAt = completed - 1500_000L,
+            completedAt = completed, seconds = 1500, stepsCompleted = 1, planId = plan, activity = block.activity.name,
+            consoleJson = ConsoleReadoutJson.encode(ConsoleReadout(numbers = mapOf(MachineNumber.LEVEL to level)))),
+            listOf(cloud.trotter.log.strength.domain.cardio.ManualCardio.result(1500, metres).let {
+                it.copy(spec = it.spec.copy(role = role))
+            }), finishDay = false)
+    }
+
+    @Test fun `old exact level does not override recent neighboring levels and non WORK sets are excluded`() = runTest(dispatcher) {
+        val plan = prepare()
+        seedEstimate(plan, 60, 8.0, 9000)
+        seedEstimate(plan, 2, 6.0, 3000)
+        seedEstimate(plan, 1, 10.0, 3600)
+        seedEstimate(plan, 0, 8.0, 8000, role = CardioRole.WARMUP)
+        val vm = readyVm()
+        vm.changeConsoleLog(open(vm).copy(numbers = listOf(NumberDraft("LEVEL", "8"))))
+        runCurrent()
+        assertEquals(3300, vm.consoleState.value?.total?.value)
+        assertEquals(2, vm.consoleState.value?.historyCount)
+    }
+
+    @Test fun `without recent history only the newest ten sessions participate in level selection`() = runTest(dispatcher) {
+        val plan = prepare()
+        seedEstimate(plan, 80, 8.0, 9000)
+        repeat(10) { seedEstimate(plan, 60 - it, 7.0, 3000) }
+        val vm = readyVm()
+        vm.changeConsoleLog(open(vm).copy(numbers = listOf(NumberDraft("LEVEL", "8"))))
+        runCurrent()
+        assertEquals(3000, vm.consoleState.value?.total?.value)
+        assertEquals(3, vm.consoleState.value?.historyCount)
+    }
+
     private suspend fun prepareLadder(level: Int = 1): Long {
         val plan = prepare()
         val block = cloud.trotter.log.strength.domain.progression.RunWalkLadder.block(level, CardioActivity.TREADMILL_RUN)

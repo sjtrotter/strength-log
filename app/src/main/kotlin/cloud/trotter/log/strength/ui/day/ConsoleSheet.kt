@@ -52,7 +52,7 @@ internal fun ConsoleSheet(state: ConsoleLogState, onChange: (ConsoleLogDraft) ->
                     suffix = stringResource(R.string.machine_of_rounds, rounds.count), onChange = { count ->
                         val next = draft.copy(rounds = count.toInt())
                         val floor = consoleLogState(next).floor
-                        onChange(next.copy(secondsText = formatCardioTime(floor)))
+                        onChange(if (next.timeEdited) next else next.copy(secondsText = formatCardioTime(floor)))
                     })
             }
             if (single == null && rounds == null) block.sets.forEachIndexed { index, spec ->
@@ -64,7 +64,7 @@ internal fun ConsoleSheet(state: ConsoleLogState, onChange: (ConsoleLogDraft) ->
                     val checkLabel = stringResource(if (distance) R.string.console_set_not_done else R.string.console_set_completed, index + 1)
                     Checkbox(modifier = Modifier.semantics { contentDescription = checkLabel }, checked = if (distance) !draft.setChecks[index] else draft.setChecks[index], enabled = !saving, onCheckedChange = { checked ->
                         val next = draft.copy(setChecks = draft.setChecks.mapIndexed { i, old -> if (i == index) (if (distance) !checked else checked) else old })
-                        onChange(next.copy(secondsText = formatCardioTime(consoleLogState(next).floor)))
+                        onChange(if (next.timeEdited) next else next.copy(secondsText = formatCardioTime(consoleLogState(next).floor)))
                     })
                 }
                 spec.aim?.let { Text(stringResource(R.string.workout_cardio_aim, measureText(it, block.activity))) }
@@ -72,7 +72,7 @@ internal fun ConsoleSheet(state: ConsoleLogState, onChange: (ConsoleLogDraft) ->
                     is Measure.Distance -> ConsoleNumeric("console-set-time-$index", draft.setTimes[index], stringResource(R.string.console_time),
                         saving, duration = true, onChange = { value ->
                             val next = draft.copy(setTimes = draft.setTimes.mapIndexed { i, old -> if (i == index) value else old })
-                            onChange(next.copy(secondsText = formatCardioTime(consoleLogState(next).floor)))
+                            onChange(if (next.timeEdited) next else next.copy(secondsText = formatCardioTime(consoleLogState(next).floor)))
                         })
                     is Measure.Time -> if (spec.aim is Measure.Distance) ConsoleNumeric("console-set-distance-$index", draft.setDistances[index],
                         stringResource(R.string.cardio_distance_label, unit.symbol), saving, unit = unit,
@@ -80,9 +80,12 @@ internal fun ConsoleSheet(state: ConsoleLogState, onChange: (ConsoleLogDraft) ->
                 }
             }
             ConsoleNumeric("console-time", draft.secondsText, stringResource(R.string.console_time), saving, duration = true,
-                onChange = { onChange(draft.copy(secondsText = it)) })
-            if (single == null && seconds < state.floor) Text(stringResource(R.string.machine_time_floor, formatCardioTime(state.floor),
-                draft.rounds ?: state.results.count { it.status == CardioSetStatus.FINISHED }), color = MaterialTheme.colorScheme.error)
+                onChange = { onChange(draft.copy(secondsText = it, timeEdited = true)) })
+            if (single == null && seconds < state.floor) {
+                val count = if (rounds != null) draft.rounds ?: 0 else state.results.count { it.status == CardioSetStatus.FINISHED }
+                Text(pluralStringResource(if (rounds != null) R.plurals.machine_time_floor else R.plurals.machine_set_time_floor,
+                    count, formatCardioTime(state.floor), count), color = MaterialTheme.colorScheme.error)
+            }
             val end = single?.end
             if (end is Measure.Time && seconds > end.seconds) {
                 val label = stringResource(R.string.console_distance_at, formatCardioTime(end.seconds), unit.symbol) +

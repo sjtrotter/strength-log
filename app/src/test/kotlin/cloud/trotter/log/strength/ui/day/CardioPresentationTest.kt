@@ -32,7 +32,7 @@ import org.robolectric.annotation.Config
 class CardioPresentationTest {
     @get:Rule val rule = createComposeRule()
 
-    @Test fun `summary hides pace when session console supplies total distance`() {
+    @Test fun `typed console total keeps pace from typed work sets`() {
         val work = CardioSetResult(CardioSetSpec(CardioRole.WORK, Measure.Time(600)),
             CardioSetStatus.FINISHED, 600, 2000, DistanceSource.MANUAL)
         val recovery = CardioSetResult(CardioSetSpec(CardioRole.RECOVERY, Measure.Time(120)), CardioSetStatus.FINISHED, 120)
@@ -40,7 +40,7 @@ class CardioPresentationTest {
             CardioSummary(listOf(work, recovery), 720, CardioActivity.TREADMILL_RUN,
                 console = cloud.trotter.log.strength.domain.model.ConsoleReadout(totalMetres = 3000))
         } }
-        rule.onAllNodesWithText("Pace", substring = true).assertCountEquals(0)
+        rule.onAllNodesWithText("Pace", substring = true).assertCountEquals(1)
     }
 
     @Test fun `last time shows level time typed distance and estimated variant`() {

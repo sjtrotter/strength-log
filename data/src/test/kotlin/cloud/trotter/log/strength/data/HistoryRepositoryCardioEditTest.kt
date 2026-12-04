@@ -80,6 +80,18 @@ class HistoryRepositoryCardioEditTest {
         return id
     }
 
+    @Test fun `changing a machine session to a GPS activity clears its console`() = runTest {
+        val id = insert()
+        val session = requireNotNull(history.cardioSession(id))
+        db.cardioSessionDao().update(session.copy(activity = CardioActivity.TREADMILL_RUN.name,
+            consoleJson = cloud.trotter.log.strength.data.serialization.ConsoleReadoutJson.encode(
+                cloud.trotter.log.strength.domain.model.ConsoleReadout(planned = true))))
+        history.updateCardioSession(id, CardioActivity.ROAD_RUN, 2413, 7100, "Changed")
+        val changed = requireNotNull(history.cardioSession(id))
+        assertEquals(CardioActivity.ROAD_RUN.name, changed.activity)
+        assertNull(changed.consoleJson)
+    }
+
     @Test fun `editing unreadable sprint timing preserves the stored columns`() = runTest {
         for ((method, protocol) in listOf("SUNDIAL" to "THREE_POINT", "PHONE" to "UNKNOWN")) {
             val id = insert(listOf(ManualCardio.result(13, 100)))

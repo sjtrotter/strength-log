@@ -447,12 +447,18 @@ class DayViewModel @Inject constructor(
 
     private fun machineHistory(activity: CardioActivity, sessions: List<CardioSessionEntity>,
                                sets: Map<Long, List<CardioSetResult>>): List<MachineEstimate.Past> =
-        sessions.filter { it.activity == activity.name }.sortedWith(compareBy<CardioSessionEntity> { it.completedAt }.thenBy { it.id }).mapNotNull { session ->
-            val rows = sets[session.id].orEmpty()
-            val row = rows.singleOrNull()?.takeIf { it.status == CardioSetStatus.FINISHED && it.spec.end is Measure.Time && it.distanceSource == cloud.trotter.log.strength.domain.model.DistanceSource.MANUAL } ?: return@mapNotNull null
-            val metres = row.metres?.takeIf { it > 0 } ?: return@mapNotNull null
-            MachineEstimate.Past(session.consoleJson?.let(ConsoleReadoutJson::decode)?.numbers?.get(MachineNumber.LEVEL), session.seconds, metres)
-        }
+        sessions.filter { it.activity == activity.name }
+            .sortedWith(compareBy<CardioSessionEntity> { it.completedAt }.thenBy { it.id }).mapNotNull { session ->
+                val row = sets[session.id].orEmpty().singleOrNull()?.takeIf {
+                    it.spec.role == CardioRole.WORK && it.status == CardioSetStatus.FINISHED &&
+                        it.spec.end is Measure.Time && it.distanceSource == cloud.trotter.log.strength.domain.model.DistanceSource.MANUAL
+                } ?: return@mapNotNull null
+                val metres = row.metres?.takeIf { it > 0 } ?: return@mapNotNull null
+                session.completedAt to MachineEstimate.Past(
+                    session.consoleJson?.let(ConsoleReadoutJson::decode)?.numbers?.get(MachineNumber.LEVEL), session.seconds, metres)
+            }.let { rows ->
+                rows.filter { it.first >= cardioClock.wallMillis() - 30L * 86_400_000L }.ifEmpty { rows.takeLast(10) }
+            }.map { it.second }
 
     private val workoutRecord: Flow<WorkoutRecord?> =
         settings.workoutRecordFlow
@@ -601,9 +607,14 @@ class DayViewModel @Inject constructor(
             combine(consoleDraft, dayState) { draft, day -> draft to day }.collect { (draft, day) ->
                 if (draft != null && !day.loading) {
                     if (draft.committing && !_consoleFailed.value) saveConsoleLog()
-                    else if (!draft.committing && (draft.planId != day.planId || draft.dayId != day.viewDayId)) {
-                        savedState[KEY_CONSOLE_LOG] = null
-                        savedState[KEY_CONSOLE_OPEN] = false
+                    else if (!draft.committing && !_consoleFailed.value) {
+                        val selection = viewDayOverride.value
+                        val planId = selection?.planId ?: day.planId
+                        val dayId = selection?.dayId ?: day.viewDayId
+                        if (dayId != null && (draft.planId != planId || draft.dayId != dayId)) {
+                            savedState[KEY_CONSOLE_LOG] = null
+                            savedState[KEY_CONSOLE_OPEN] = false
+                        }
                     }
                 }
             }
@@ -819,6 +830,10 @@ class DayViewModel @Inject constructor(
         pinHeldFor = null
         val previous = DaySelection(dayState.value.planId, currentDay().orEmpty())
         savedState[KEY_VIEW_SELECTION] = selection
+        consoleDraft.value?.takeIf { !it.committing && (it.planId != selection.planId || it.dayId != selection.dayId) }?.let {
+            savedState[KEY_CONSOLE_LOG] = null
+            savedState[KEY_CONSOLE_OPEN] = false
+        }
         if (selection == previous) return
         closeUndoWindow()
         editor.setDayEditorOpen(false)
@@ -1231,7 +1246,7 @@ class DayViewModel @Inject constructor(
             ended = stepCardio(active) { exec, meter ->
                 exec.finishStep(if (active.block.openEnded) CardioSetStatus.FINISHED else CardioSetStatus.SHORTENED,
                     cardioElapsedSeconds(active), cardioClock.clocks(),
-                    metres = null, requestDistance = false,
+                    metres = null, requestDistance = active.block.openEnded && active.block.activity.usesGps && meter == null,
                     gps = meter?.let { exec.measure(it, cardioClock.clocks()) })
             }
         }
@@ -1456,6 +1471,13 @@ class DayViewModel @Inject constructor(
         if (!_consoleSaving.value) savedState[KEY_CONSOLE_OPEN] = false
     }
 
+    private fun failConsoleLog(draft: ConsoleLogDraft, collision: Boolean = false) {
+        _consoleFailed.value = true
+        _consoleCollision.value = collision
+        savedState[KEY_CONSOLE_LOG] = draft.copy(committing = false, startedAt = null, completedAt = null)
+        savedState[KEY_CONSOLE_OPEN] = true
+    }
+
     fun saveConsoleLog() {
         if (_consoleSaving.value || consoleDraft.value == null) return
         _consoleSaving.value = true
@@ -1467,14 +1489,21 @@ class DayViewModel @Inject constructor(
                     var draft = consoleDraft.value ?: return@withLock
                     val (sessions, sets) = cardioHistory.first()
                     val state = consoleLogState(draft, machineHistory(draft.block.activity, sessions, sets))
-                    if (!state.valid || executionActive) return@withLock
+                    if (!state.valid || executionActive) {
+                        failConsoleLog(draft)
+                        return@withLock
+                    }
                     val seconds = requireNotNull(parseSheetDuration(draft.secondsText)).toInt()
                     if (!draft.committing) {
                         val now = cardioClock.wallMillis()
                         draft = draft.copy(committing = true, completedAt = now, startedAt = now - seconds * 1000L)
                         savedState[KEY_CONSOLE_LOG] = draft
                     }
-                    val day = plans.programFor(draft.planId).first().days.firstOrNull { it.id == draft.dayId } ?: return@withLock
+                    val day = plans.programFor(draft.planId).first().days.firstOrNull { it.id == draft.dayId }
+                    if (day == null) {
+                        failConsoleLog(draft)
+                        return@withLock
+                    }
                     val summary = ManualCardio.summary(draft.block.activity, seconds)
                     val entry = CardioSessionEntity(dayId = draft.dayId, mode = summary.mode.name,
                         hard = draft.block.sets.any { it.hard }, label = activityLabel(draft.block.activity),
@@ -1486,16 +1515,16 @@ class DayViewModel @Inject constructor(
                     val session = requireNotNull(historyRepository.cardioSession(id))
                     val expected = entry.copy(id = id, planName = session.planName, note = entry.note.trim().take(NOTE_MAX_LENGTH))
                     if (session.copy(progressionUndoJson = null, increaseApplied = false) != expected || historyRepository.cardioSetsFor(id) != state.results) {
-                        _consoleFailed.value = true
-                        _consoleCollision.value = true
-                        savedState[KEY_CONSOLE_OPEN] = true
+                        failConsoleLog(draft, collision = true)
                         return@withLock
                     }
                     diagLog.log("console_log", "activity" to draft.block.activity.name,
                         "block_kind" to if (draft.block.sets.size == 1) "steady" else "interval",
                         "rounds" to (draft.rounds ?: state.results.count { it.status == CardioSetStatus.FINISHED }),
                         "distance_estimated" to state.results.any { it.estimatedDistance() })
-                    savedState[KEY_PAST_CARDIO_RECEIPT_ID] = id
+                    if (repo.openRunFlow.first()?.let { it.planId == draft.planId && it.dayId == draft.dayId && !it.draft } != true) {
+                        savedState[KEY_PAST_CARDIO_RECEIPT_ID] = id
+                    }
                     savedState[KEY_CONSOLE_LOG] = null
                     savedState[KEY_CONSOLE_OPEN] = false
                     recoverPastCardioReceipt()

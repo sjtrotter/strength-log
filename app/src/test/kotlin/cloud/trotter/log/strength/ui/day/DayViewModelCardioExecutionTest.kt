@@ -1222,7 +1222,7 @@ class DayViewModelCardioExecutionTest {
     }
 
     @Test
-    fun endCardioOnALoneRunKeepsUnknownDistance() = test {
+    fun endCardioOnALoneGpsRunWithoutAMeterOpensDistanceEntry() = test {
         prepareAuthoredCardioDay(time(CardioRole.WORK, 1500))
         val handle = SavedStateHandle()
         val vm = readyVm(handle)
@@ -1231,11 +1231,16 @@ class DayViewModelCardioExecutionTest {
         tick(600_000)
         vm.endCardioBlock()
         runCurrent()
+        vm.openCardioDistance()
+        runCurrent()
+        assertEquals(OpenSheet.Kind.CARDIO_DISTANCE, vm.uiState.value.openSheet?.kind)
+        finishDistance(vm, "3000")
         val session = repo.history.cardioSessionsFlow.first().single()
         val result = repo.history.cardioSetsFor(session.id).single()
         assertEquals(CardioSetStatus.FINISHED, result.status)
         assertEquals(600, result.elapsedSeconds)
-        assertNull(result.metres)
+        assertEquals(3000, result.metres)
+        assertEquals(DistanceSource.MANUAL, result.distanceSource)
         assertNotNull(vm.finisher.receipt.value)
         assertNull(handle.get<CardioRunDistance>("day_cardio_run_distance"))
     }

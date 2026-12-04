@@ -81,6 +81,36 @@ class ConsoleSheetTest {
         input("console-time").performTextReplacement("22:29")
         rule.onNodeWithText("At least 22:30 for 9 rounds").assertExists()
         rule.onNodeWithText("Save").assertIsNotEnabled()
+        rule.onNodeWithContentDescription("Increase rounds completed").performClick()
+        input("console-time").assertTextContains("22:29")
+        rule.onNodeWithText("At least 25:00 for 10 rounds").assertExists()
+        rule.onNodeWithText("Save").assertIsNotEnabled()
+    }
+
+    @Test fun `set checkbox preserves edited Time and shows the sets floor`() {
+        val fallback = block.copy(sets = listOf(CardioSetSpec(CardioRole.WORK, Measure.Time(60)),
+            CardioSetSpec(CardioRole.WORK, Measure.Time(90))))
+        show(ConsoleLogDraft.create(1, "A", fallback, DistanceUnit.MI).copy(effort = "EASY"))
+        input("console-time").performTextReplacement("3:00")
+        rule.onNodeWithContentDescription("Set 1 completed").performClick()
+        input("console-time").assertTextContains("3:00")
+        input("console-time").performTextReplacement("1:00")
+        rule.onNodeWithContentDescription("Set 1 completed").performClick()
+        input("console-time").assertTextContains("1:00")
+        rule.onNodeWithText("At least 2:30 for 2 sets").assertExists()
+        rule.onNodeWithText("Save").assertIsNotEnabled()
+    }
+
+    @Test fun `set time preserves edited Time even when its sum exceeds the total`() {
+        val distance = block.copy(activity = CardioActivity.ROWER,
+            sets = List(2) { CardioSetSpec(CardioRole.WORK, Measure.Distance(500), Measure.Time(110)) })
+        show(ConsoleLogDraft.create(1, "A", distance, DistanceUnit.M).copy(
+            effort = "EASY", setTimes = listOf("1:40", "1:40"), secondsText = "3:20"))
+        input("console-time").performScrollTo().performTextReplacement("3:30")
+        input("console-set-time-0").performScrollTo().performTextReplacement("2:00")
+        input("console-time").performScrollTo().assertTextContains("3:30")
+        rule.onNodeWithText("At least 3:40 for 2 sets").assertExists()
+        rule.onNodeWithText("Save").assertIsNotEnabled()
     }
 
     @Test fun `distance sets require times and hide total once each set has distance`() {
@@ -91,7 +121,7 @@ class ConsoleSheetTest {
         rule.runOnIdle { current = current.copy(setTimes = List(4) { "1:40" }, secondsText = "6:40") }
         rule.onNodeWithText("Save").assertIsEnabled()
         input("console-time").performScrollTo().performTextReplacement("6:39")
-        rule.onNodeWithText("At least 6:40 for 4 rounds").assertExists()
+        rule.onNodeWithText("At least 6:40 for 4 sets").assertExists()
         rule.onNodeWithText("Save").assertIsNotEnabled()
     }
 }

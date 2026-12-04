@@ -67,6 +67,7 @@ internal fun cardioActivityNameRes(activity: CardioActivity): Int = when (activi
     CardioActivity.STATIONARY_BIKE -> R.string.cardio_stationary_bike
     CardioActivity.ELLIPTICAL -> R.string.cardio_elliptical
     CardioActivity.ROWER -> R.string.cardio_rower
+    CardioActivity.STAIR_CLIMBER -> R.string.cardio_stair_climber
 }
 
 @Composable
@@ -82,6 +83,7 @@ internal fun CardioActivityField(
     activity: CardioActivity,
     onPick: (CardioActivity) -> Unit,
     enabled: Boolean = true,
+    allows: (CardioActivity) -> Boolean = { true },
 ) {
     var expanded by remember { mutableStateOf(false) }
     ExposedDropdownMenuBox(expanded = expanded && enabled, onExpandedChange = { if (enabled) expanded = it }) {
@@ -94,7 +96,13 @@ internal fun CardioActivityField(
         )
         ExposedDropdownMenu(expanded = expanded && enabled, onDismissRequest = { expanded = false }) {
             CardioActivity.entries.forEach { choice ->
-                DropdownMenuItem(text = { Text(cardioActivityName(choice)) }, onClick = {
+                DropdownMenuItem(enabled = allows(choice), text = {
+                    Column {
+                        Text(cardioActivityName(choice))
+                        if (!allows(choice) && choice == CardioActivity.STAIR_CLIMBER)
+                            Text(stringResource(R.string.machine_stairs_timed_only), style = MaterialTheme.typography.bodySmall)
+                    }
+                }, onClick = {
                     onPick(choice)
                     expanded = false
                 })
@@ -151,6 +159,10 @@ internal fun CardioSummary(sets: List<CardioSetResult>, seconds: Int, activity: 
             sets.count { it.status == CardioSetStatus.FINISHED },
             sets.count { it.status == CardioSetStatus.SHORTENED },
             sets.count { it.status == CardioSetStatus.SKIPPED }))
+        if (activity == CardioActivity.STAIR_CLIMBER) {
+            ConsoleStepsLine(console)
+            return@Column
+        }
         val performed = sets.filter { it.status != CardioSetStatus.SKIPPED }
         val distance = performed.mapNotNull { it.metres }
         val total = sessionMetres(sets, console)

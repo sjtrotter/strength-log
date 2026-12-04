@@ -594,4 +594,40 @@ class CardioCsvTest {
         assertFailsWith<CsvImportError.MalformedRow> { preview(invalid) }
     }
 
+    @Test fun `stairs round trip steps and provenance without distance`() {
+        for (estimated in listOf(false, true)) {
+            val sets = listOf(CardioSetResult(CardioSetSpec(CardioRole.WORK, Measure.Time(1200)),
+                CardioSetStatus.FINISHED, 1200, secondsAtEnd = 1200))
+            val console = ConsoleReadoutJson.encode(ConsoleReadout(planned = true, steps = 1200, stepsEstimated = estimated))
+            val session = setSession(sets).copy(activity = CardioActivity.STAIR_CLIMBER.name, mode = "LOW_IMPACT", consoleJson = console)
+            val csv = HistoryCsvWriter.export(emptyList(), emptyList(), WeightUnit.LB, ZoneOffset.UTC, listOf(session), mapOf(session.id to sets))
+            val row = Csv.parse(csv)[1]
+            assertEquals("", cell(row, "Distance"))
+            assertEquals("", cell(row, "Distance At Goal"))
+            val imported = CsvHistoryImporter.commit(preview(csv), emptyMap()).cardioSessions.single()
+            assertEquals(CardioActivity.STAIR_CLIMBER.name, imported.session.activity)
+            assertEquals(console, imported.session.consoleJson)
+            assertEquals(sets, imported.sets)
+        }
+    }
+
+    @Test fun `importer rejects a stair row with distance ends aims or readings`() {
+        val timed = CardioSetSpec(CardioRole.WORK, Measure.Time(1200))
+        val validCsv = changeCell(exportSets(listOf(CardioSetResult(timed, CardioSetStatus.FINISHED, 1200))), 1, "Activity", "STAIR_CLIMBER")
+        assertEquals("STAIR_CLIMBER", preview(validCsv).cardioSessions.single().activity)
+        val rows = listOf(
+            CardioSetResult(timed, CardioSetStatus.FINISHED, 1200, 1000, DistanceSource.MANUAL),
+            CardioSetResult(timed.copy(end = Measure.Distance(1000)), CardioSetStatus.FINISHED, 1200),
+            CardioSetResult(timed.copy(aim = Measure.Distance(1000)), CardioSetStatus.FINISHED, 1200),
+            CardioSetResult(timed, CardioSetStatus.FINISHED, 1200, metresAtEnd = 1000, readingSource = ReadingSource.TYPED))
+        for (row in rows) {
+            val csv = changeCell(exportSets(listOf(row)), 1, "Activity", "STAIR_CLIMBER")
+            assertFailsWith<CsvImportError.MalformedRow> { preview(csv) }
+        }
+        val csv = changeCell(exportSets(listOf(CardioSetResult(timed, CardioSetStatus.FINISHED, 1200))), 1, "Activity", "STAIR_CLIMBER")
+        assertFailsWith<CsvImportError.MalformedRow> {
+            preview(changeCell(csv, 1, "Console", ConsoleReadoutJson.encode(ConsoleReadout(totalMetres = 1000))))
+        }
+    }
+
 }

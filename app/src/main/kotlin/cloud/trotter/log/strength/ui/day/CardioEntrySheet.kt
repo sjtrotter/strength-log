@@ -1,5 +1,7 @@
 package cloud.trotter.log.strength.ui.day
 
+import cloud.trotter.log.strength.domain.model.CardioActivity
+import cloud.trotter.log.strength.domain.model.allows
 import cloud.trotter.log.strength.domain.model.isMachine
 import cloud.trotter.log.strength.domain.model.estimatedDistance
 import cloud.trotter.log.strength.domain.model.estimatedReading
@@ -74,12 +76,17 @@ internal fun CardioEntrySheet(
     onDistanceEdited: () -> Unit = {},
     consoleNumbers: ConsoleNumbersDraft? = null,
     onConsoleNumbers: (ConsoleNumbersDraft) -> Unit = {},
+    consoleSteps: ConsoleStepsDraft? = null,
+    onConsoleSteps: (ConsoleStepsDraft) -> Unit = {},
 ) {
     val consoleUnit = distanceUnitFor(draft.activity)
     var localConsoleNumbers by rememberSaveable(draft.activity) {
         mutableStateOf(ConsoleNumbersDraft.create(draft.activity, consoleUnit))
     }
     val numberFields = consoleNumbers ?: localConsoleNumbers
+    var localSteps by rememberSaveable(draft.activity) { mutableStateOf(ConsoleStepsDraft()) }
+    val steps = consoleSteps ?: localSteps
+    val stairs = draft.activity == CardioActivity.STAIR_CLIMBER
     val currentSaving by rememberUpdatedState(saving)
     var dateOpen by rememberSaveable { mutableStateOf(false) }
     var timeOpen by rememberSaveable { mutableStateOf(false) }
@@ -129,12 +136,14 @@ internal fun CardioEntrySheet(
             if (saveFailed) Text(stringResource(if (collision) R.string.cardio_entry_collision else R.string.cardio_entry_save_failed),
                 color = MaterialTheme.colorScheme.error)
             if (onEffort != null) CardioEffortRow(effort, { if (!saving) onEffort(it) }, "past-cardio-effort", console = draft.activity.isMachine)
-            SheetCommitButton(stringResource(R.string.plans_save), onSave, enabled = !saving && draft.valid(nowMillis(), completedAt) && readingValid &&
+            SheetCommitButton(stringResource(R.string.plans_save), onSave, enabled = !saving && draft.valid(nowMillis(), completedAt) && readingValid && (!stairs || steps.valid) &&
                     (!draft.activity.isMachine || ((onEffort == null || effort != null) && numberFields.readout(draft.activity) != null)),
                 cancelLabel = if (saving) null else stringResource(R.string.day_cancel_button), onCancel = onDismiss)
         },
         body = {
-            CardioActivityField(draft.activity, { onChange(draft.copy(activity = it)) }, enabled = !saving)
+            CardioActivityField(draft.activity, { onChange(draft.copy(activity = it)) }, enabled = !saving,
+                allows = { choice -> choice != CardioActivity.STAIR_CLIMBER ||
+                    (draft.metresText.isBlank() && gps?.row?.allows(choice) != false) })
             if (startEditable) {
                 OutlinedTextField(
                     value = start.format(DateTimeFormatter.ofPattern("EEEE, MMM d", Locale.US)),
@@ -181,51 +190,60 @@ internal fun CardioEntrySheet(
                         onChange(draft.copy(seconds = parseSheetDuration(it)?.toInt() ?: 0))
                     },
                 )
-                NumericSetField(
-                    identity = "cardio-entry:distance:$unit", value = distanceText.toDoubleOrNull() ?: 0.0,
-                    label = stringResource(R.string.cardio_distance_label, unit.symbol), field = stringResource(R.string.sheet_distance_field),
-                    partnerName = null, modifier = Modifier.fillMaxWidth(), minimum = 0.0,
-                    maximum = unit.fromMetres(ManualCardio.MAX_METRES), decimal = unit != DistanceUnit.M,
-                    step = { if (unit == DistanceUnit.M) 1.0 else 0.05 },
-                    round = { WeightStepper.format(it).toDouble() },
-                    enabled = !saving,
-                    onChange = { onDistanceChange(it.takeIf { value -> value > 0 }?.let(WeightStepper::format).orEmpty()) },
-                    textOverride = distanceText, onTextChange = onDistanceChange,
-                )
-                gps?.metres?.let { metres -> GpsMeasuredLine(metres, draft.metres == metres, unit) }
-                if (gps?.row?.estimatedDistance() == true && !gps.distanceEdited && draft.metres == gps.row.metres) {
-                    Text(stringResource(R.string.cardio_estimated), style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                if (gps != null && readingShown) {
-                    val end = gps.row.spec.end
-                    val distance = end is Measure.Time
-                    val label = stringResource(if (distance) R.string.cardio_reading_distance_at else R.string.cardio_reading_time_at,
-                        measureText(end, draft.activity))
+                if (!stairs) {
                     NumericSetField(
-                        identity = "cardio-entry:reading:$unit", value = if (distance) readingText.toDoubleOrNull() ?: 0.0 else parseSheetDuration(readingText) ?: 0.0,
-                        label = label, field = label, partnerName = null, modifier = Modifier.fillMaxWidth(), minimum = 0.0,
-                        maximum = if (distance) unit.fromMetres(ManualCardio.MAX_METRES) else ManualCardio.MAX_SECONDS.toDouble(),
-                        decimal = distance && unit != DistanceUnit.M, duration = !distance, enabled = !saving,
-                        step = { if (distance && unit != DistanceUnit.M) 0.05 else 1.0 },
-                        round = { if (distance) WeightStepper.format(it).toDouble() else Math.round(it).toDouble() },
-                        onChange = { onReadingChange(if (distance) WeightStepper.format(it) else formatCardioTime(it.toInt())) },
-                        textOverride = readingText, onTextChange = onReadingChange, isError = !readingValid,
-                        suffix = unit.symbol.takeIf { distance },
+                        identity = "cardio-entry:distance:$unit", value = distanceText.toDoubleOrNull() ?: 0.0,
+                        label = stringResource(R.string.cardio_distance_label, unit.symbol), field = stringResource(R.string.sheet_distance_field),
+                        partnerName = null, modifier = Modifier.fillMaxWidth(), minimum = 0.0,
+                        maximum = unit.fromMetres(ManualCardio.MAX_METRES), decimal = unit != DistanceUnit.M,
+                        step = { if (unit == DistanceUnit.M) 1.0 else 0.05 },
+                        round = { WeightStepper.format(it).toDouble() },
+                        enabled = !saving,
+                        onChange = { onDistanceChange(it.takeIf { value -> value > 0 }?.let(WeightStepper::format).orEmpty()) },
+                        textOverride = distanceText, onTextChange = onDistanceChange,
                     )
-                    if (preview?.row?.estimatedReading() == true && unchangedReading) {
+                    gps?.metres?.let { metres -> GpsMeasuredLine(metres, draft.metres == metres, unit) }
+                    if (gps?.row?.estimatedDistance() == true && !gps.distanceEdited && draft.metres == gps.row.metres) {
                         Text(stringResource(R.string.cardio_estimated), style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    gps.reading?.let { value ->
-                        if (distance) GpsMeasuredLine(value, unchangedReading, unit)
-                        else Text(if (unchangedReading) stringResource(R.string.gps_measured)
-                            else stringResource(R.string.gps_measured_value, formatCardioTime(value)),
-                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (gps != null && readingShown) {
+                        val end = gps.row.spec.end
+                        val distance = end is Measure.Time
+                        val label = stringResource(if (distance) R.string.cardio_reading_distance_at else R.string.cardio_reading_time_at,
+                            measureText(end, draft.activity))
+                        NumericSetField(
+                            identity = "cardio-entry:reading:$unit", value = if (distance) readingText.toDoubleOrNull() ?: 0.0 else parseSheetDuration(readingText) ?: 0.0,
+                            label = label, field = label, partnerName = null, modifier = Modifier.fillMaxWidth(), minimum = 0.0,
+                            maximum = if (distance) unit.fromMetres(ManualCardio.MAX_METRES) else ManualCardio.MAX_SECONDS.toDouble(),
+                            decimal = distance && unit != DistanceUnit.M, duration = !distance, enabled = !saving,
+                            step = { if (distance && unit != DistanceUnit.M) 0.05 else 1.0 },
+                            round = { if (distance) WeightStepper.format(it).toDouble() else Math.round(it).toDouble() },
+                            onChange = { onReadingChange(if (distance) WeightStepper.format(it) else formatCardioTime(it.toInt())) },
+                            textOverride = readingText, onTextChange = onReadingChange, isError = !readingValid,
+                            suffix = unit.symbol.takeIf { distance },
+                        )
+                        if (preview?.row?.estimatedReading() == true && unchangedReading) {
+                            Text(stringResource(R.string.cardio_estimated), style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        gps.reading?.let { value ->
+                            if (distance) GpsMeasuredLine(value, unchangedReading, unit)
+                            else Text(if (unchangedReading) stringResource(R.string.gps_measured)
+                                else stringResource(R.string.gps_measured_value, formatCardioTime(value)),
+                                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (!readingValid) Text(stringResource(if (distance) R.string.cardio_reading_over_distance else R.string.cardio_reading_over_time),
+                            color = MaterialTheme.colorScheme.error)
                     }
-                    if (!readingValid) Text(stringResource(if (distance) R.string.cardio_reading_over_distance else R.string.cardio_reading_over_time),
-                        color = MaterialTheme.colorScheme.error)
                 }
+            }
+            if (stairs) {
+                ConsoleStepsField(steps, saving) {
+                    localSteps = it
+                    onConsoleSteps(it)
+                }
+                if (steps.estimated) Text(stringResource(R.string.cardio_estimated), style = MaterialTheme.typography.bodyMedium)
             }
             if (draft.activity.isMachine) ConsoleNumberFields(draft.activity,
                 DistanceUnit.forActivity(DistanceUnit.valueOf(numberFields.unitName), draft.activity), numberFields.numbers, numberFields.custom,

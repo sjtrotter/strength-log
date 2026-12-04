@@ -205,7 +205,7 @@ object SetupFlowStateBuilder {
             recent = draft.recentMetres?.takeIf { it in 1..200_000 }?.let { metres ->
                 draft.recentSeconds?.takeIf { it in 1..86_400 }?.let { RecentRace(metres, it) }
             },
-            longest = if (draft.longestByDistance) draft.longestMetres?.takeIf { it > 0 }?.let { Measure.Distance(it) }
+            longest = if (runActivity(draft) != CardioActivity.STAIR_CLIMBER && draft.longestByDistance) draft.longestMetres?.takeIf { it > 0 }?.let { Measure.Distance(it) }
                 else draft.longestSeconds?.takeIf { it > 0 }?.let { Measure.Time(it) },
             marathonBestSeconds = draft.marathonBestSeconds?.takeIf { draft.runGoal == RunGoal.ULTRA && it in 1..86_400 },
             activity = runActivity(draft), runningInjury = draft.runningInjury,

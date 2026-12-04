@@ -27,7 +27,7 @@ object CardioPace {
     fun per(activity: CardioActivity, setting: DistanceUnit): PacePer? = when (CardioFamily.of(activity)) {
         CardioFamily.ROW -> PacePer.FIVE_HUNDRED_M
         CardioFamily.RUN, CardioFamily.WALK -> if (setting == DistanceUnit.MI) PacePer.MI else PacePer.KM
-        CardioFamily.RIDE, CardioFamily.ELLIPTICAL -> null
+        CardioFamily.RIDE, CardioFamily.ELLIPTICAL, CardioFamily.STAIRS -> null
     }
 
     /** Totals only efforts with a distance; a pace beyond a day per unit is not shown. */

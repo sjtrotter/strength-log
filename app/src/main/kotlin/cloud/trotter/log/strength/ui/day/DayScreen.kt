@@ -105,6 +105,8 @@ fun DayScreen(
     pastCardioCollision: Boolean = false,
     gpsNotice: cloud.trotter.log.strength.run.GpsNotice? = null,
     sprintTimeDraft: SprintTimeDraft? = null,
+    pastConsoleSteps: ConsoleStepsDraft? = null,
+    onPastConsoleSteps: (ConsoleStepsDraft) -> Unit = {},
     pastConsoleNumbers: ConsoleNumbersDraft? = null,
     onPastConsoleNumbers: (ConsoleNumbersDraft) -> Unit = {},
     consoleState: ConsoleLogState? = null,
@@ -421,7 +423,8 @@ fun DayScreen(
             actions.onPastCardioChange, actions.onSavePastCardio, actions.onDismissPastCardio,
             saveFailed = pastCardioSaveFailed, saving = pastCardioSaving, collision = pastCardioCollision,
             effort = pastCardioEffort, onEffort = onPastCardioEffort,
-            consoleNumbers = pastConsoleNumbers, onConsoleNumbers = onPastConsoleNumbers)
+            consoleNumbers = pastConsoleNumbers, onConsoleNumbers = onPastConsoleNumbers,
+            consoleSteps = pastConsoleSteps, onConsoleSteps = onPastConsoleSteps)
     }
 
     if (showEditSheet) {

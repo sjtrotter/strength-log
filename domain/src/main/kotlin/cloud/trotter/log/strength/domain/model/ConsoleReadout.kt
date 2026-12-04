@@ -8,7 +8,7 @@ enum class MachineNumber(val bounds: ClosedFloatingPointRange<Double>) {
 
     companion object {
         fun starters(activity: CardioActivity): List<MachineNumber> = known(activity).take(when {
-            activity == CardioActivity.ELLIPTICAL -> 1
+            activity == CardioActivity.ELLIPTICAL || activity == CardioActivity.STAIR_CLIMBER -> 1
             activity.isMachine -> 2
             else -> 0
         })
@@ -19,6 +19,7 @@ enum class MachineNumber(val bounds: ClosedFloatingPointRange<Double>) {
             CardioActivity.STATIONARY_BIKE -> listOf(LEVEL, CADENCE, SPEED, WATTS, HEART_RATE)
             CardioActivity.ELLIPTICAL -> listOf(LEVEL, INCLINE, CADENCE, WATTS, HEART_RATE)
             CardioActivity.ROWER -> listOf(SPLIT, CADENCE, LEVEL, WATTS, HEART_RATE)
+            CardioActivity.STAIR_CLIMBER -> listOf(LEVEL, STEP_RATE, FLOORS, HEART_RATE)
             else -> emptyList()
         }
     }
@@ -48,6 +49,8 @@ data class ConsoleReadout(
         require(numbers.all { (key, value) -> value.isFinite() && value in key.bounds })
     }
 
+    fun allows(activity: CardioActivity): Boolean = activity != CardioActivity.STAIR_CLIMBER || totalMetres == null
+
     fun validate(sets: List<CardioSetResult>) {
         val performed = sets.filter { it.status != CardioSetStatus.SKIPPED }
         require(totalMetres == null || performed.any { it.metres == null }) {
@@ -58,7 +61,7 @@ data class ConsoleReadout(
 
 val CardioActivity.isMachine: Boolean get() = when (this) {
     CardioActivity.TREADMILL_RUN, CardioActivity.TREADMILL_WALK, CardioActivity.STATIONARY_BIKE,
-    CardioActivity.ELLIPTICAL, CardioActivity.ROWER -> true
+    CardioActivity.ELLIPTICAL, CardioActivity.ROWER, CardioActivity.STAIR_CLIMBER -> true
     else -> false
 }
 

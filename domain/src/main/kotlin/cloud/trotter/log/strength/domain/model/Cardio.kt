@@ -2,7 +2,7 @@ package cloud.trotter.log.strength.domain.model
 
 enum class CardioActivity {
     ROAD_RUN, TRAIL_RUN, TRACK_RUN, TREADMILL_RUN,
-    OUTDOOR_WALK, TREADMILL_WALK, OUTDOOR_RIDE, STATIONARY_BIKE, ELLIPTICAL, ROWER,
+    OUTDOOR_WALK, TREADMILL_WALK, OUTDOOR_RIDE, STATIONARY_BIKE, ELLIPTICAL, ROWER, STAIR_CLIMBER,
 }
 
 enum class CardioRole { WARMUP, WORK, RECOVERY, COOLDOWN }
@@ -86,11 +86,23 @@ data class CardioSetResult(
     }
 }
 
+/** Activity compatibility includes measured totals, not just the prescription. */
+fun CardioSetResult.allows(activity: CardioActivity): Boolean = CardioBlock.allows(activity, listOf(spec)) &&
+    (activity != CardioActivity.STAIR_CLIMBER || (metres == null && metresAtEnd == null && timing == null))
+
 data class CardioBlock(val activity: CardioActivity, val sets: List<CardioSetSpec>) {
     /** A lone timed set is a steady effort: it counts up and ends when the lifter stops, not at its planned time. */
     val openEnded: Boolean get() = sets.size == 1 && sets.single().end is Measure.Time
 
+    fun allows(activity: CardioActivity): Boolean = Companion.allows(activity, sets)
+
+    companion object {
+        fun allows(activity: CardioActivity, sets: List<CardioSetSpec>): Boolean =
+            activity != CardioActivity.STAIR_CLIMBER || sets.all { it.end is Measure.Time && it.aim == null }
+    }
+
     init {
+        require(allows(activity)) { "stair climber takes timed sets without aims" }
         require(sets.isNotEmpty()) { "cardio block must have at least one set" }
     }
 }
@@ -104,7 +116,8 @@ enum class CardioFamily(val activities: List<CardioActivity>) {
     RIDE(listOf(CardioActivity.OUTDOOR_RIDE, CardioActivity.STATIONARY_BIKE)),
     ROW(listOf(CardioActivity.ROWER)),
     WALK(listOf(CardioActivity.OUTDOOR_WALK, CardioActivity.TREADMILL_WALK)),
-    ELLIPTICAL(listOf(CardioActivity.ELLIPTICAL));
+    ELLIPTICAL(listOf(CardioActivity.ELLIPTICAL)),
+    STAIRS(listOf(CardioActivity.STAIR_CLIMBER));
 
     companion object {
         fun of(activity: CardioActivity): CardioFamily = entries.first { activity in it.activities }

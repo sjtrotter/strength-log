@@ -33,6 +33,7 @@ import cloud.trotter.log.strength.domain.library.ExerciseLibrary
 import cloud.trotter.log.strength.domain.library.TrackingType
 import cloud.trotter.log.strength.domain.progression.CardioMeasures
 import cloud.trotter.log.strength.domain.model.ProgressMeasure
+import cloud.trotter.log.strength.domain.model.allows
 import cloud.trotter.log.strength.domain.model.CardioActivity
 import cloud.trotter.log.strength.domain.model.CardioSetResult
 import cloud.trotter.log.strength.domain.model.CardioSetStatus
@@ -1105,7 +1106,9 @@ class BackupCodec(private val maxBytes: Long = DEFAULT_MAX_BYTES) {
             }
             session.console?.let { text ->
                 decodePayload("console in session ${session.id}") {
-                    ConsoleReadoutJson.decode(text).validate(session.sets.map { set ->
+                    ConsoleReadoutJson.decode(text).also { console ->
+                        session.activity?.let { require(console.allows(CardioActivity.valueOf(it))) }
+                    }.validate(session.sets.map { set ->
                         CardioSetResult(CardioBlockJson.decodeSet(set.specJson), CardioSetStatus.valueOf(set.status),
                             set.elapsedSeconds, set.metres, set.distanceSource?.let(DistanceSource::valueOf))
                     })
@@ -1125,7 +1128,7 @@ class BackupCodec(private val maxBytes: Long = DEFAULT_MAX_BYTES) {
                         metresAtEnd = if (version >= 27) set.metresAtEnd else null,
                         secondsAtEnd = if (version >= 27) set.secondsAtEnd else null,
                         readingSource = if (version >= 27) set.readingSource?.let(ReadingSource::valueOf) else null,
-                    )
+                    ).also { row -> session.activity?.let { require(row.allows(CardioActivity.valueOf(it))) } }
                 }
             }
         }

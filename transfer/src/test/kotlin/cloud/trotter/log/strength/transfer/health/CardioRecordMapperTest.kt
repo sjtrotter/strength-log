@@ -44,6 +44,7 @@ class CardioRecordMapperTest {
             CardioActivity.STATIONARY_BIKE to ExerciseSessionRecord.EXERCISE_TYPE_BIKING_STATIONARY,
             CardioActivity.ELLIPTICAL to ExerciseSessionRecord.EXERCISE_TYPE_ELLIPTICAL,
             CardioActivity.ROWER to ExerciseSessionRecord.EXERCISE_TYPE_ROWING_MACHINE,
+            CardioActivity.STAIR_CLIMBER to ExerciseSessionRecord.EXERCISE_TYPE_STAIR_CLIMBING_MACHINE,
         )
         assertEquals(CardioActivity.entries.toSet(), types.keys)
         val legacy = CardioRecordMapper.toExerciseSession(cardio())!!
@@ -95,6 +96,17 @@ class CardioRecordMapperTest {
         assertEquals(withoutConsole, record)
         assertTrue(record.laps.isEmpty())
         assertTrue(record.segments.isEmpty())
+    }
+
+    @Test fun `stair climber type`() {
+        val session = cardio(mode = "LOW_IMPACT").copy(activity = CardioActivity.STAIR_CLIMBER.name,
+            consoleJson = ConsoleReadoutJson.encode(ConsoleReadout(steps = 1200)))
+        val record = requireNotNull(CardioRecordMapper.toExerciseSession(session))
+        assertEquals(ExerciseSessionRecord.EXERCISE_TYPE_STAIR_CLIMBING_MACHINE, record.exerciseType)
+        assertEquals(session.startedAt, record.startTime.toEpochMilli())
+        assertEquals(session.completedAt, record.endTime.toEpochMilli())
+        assertTrue(record.segments.isEmpty())
+        assertTrue(record.laps.isEmpty())
     }
 
 }

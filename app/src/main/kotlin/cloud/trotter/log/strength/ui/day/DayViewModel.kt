@@ -212,6 +212,7 @@ class DayViewModel @Inject constructor(
     private val swapUndo = savedState.getStateFlow<WorkoutSwapUndo?>(KEY_SWAP_UNDO, null)
     private val openSheet = savedState.getStateFlow<OpenSheet?>(KEY_OPEN_SHEET, null)
     val pastCardio: StateFlow<CardioEntryDraft?> = savedState.getStateFlow<CardioEntryDraft?>(KEY_PAST_CARDIO, null)
+    val pastConsoleSteps = savedState.getStateFlow<ConsoleStepsDraft?>(KEY_PAST_CONSOLE_STEPS, null)
     val pastConsoleNumbers = savedState.getStateFlow<ConsoleNumbersDraft?>(KEY_PAST_CONSOLE_NUMBERS, null)
     val pastCardioEffort = savedState.getStateFlow<CardioEffort?>(KEY_PAST_CARDIO_EFFORT, null)
     private val pastCardioDay = savedState.getStateFlow<DaySelection?>(KEY_PAST_CARDIO_DAY, null)
@@ -453,11 +454,14 @@ class DayViewModel @Inject constructor(
             .sortedWith(compareBy<CardioSessionEntity> { it.completedAt }.thenBy { it.id }).mapNotNull { session ->
                 val row = sets[session.id].orEmpty().singleOrNull()?.takeIf {
                     it.spec.role == CardioRole.WORK && it.status == CardioSetStatus.FINISHED &&
-                        it.spec.end is Measure.Time && it.distanceSource == cloud.trotter.log.strength.domain.model.DistanceSource.MANUAL
+                        it.spec.end is Measure.Time && (activity == CardioActivity.STAIR_CLIMBER ||
+                        it.distanceSource == cloud.trotter.log.strength.domain.model.DistanceSource.MANUAL)
                 } ?: return@mapNotNull null
-                val metres = row.metres?.takeIf { it > 0 } ?: return@mapNotNull null
-                session.completedAt to MachineEstimate.Past(
-                    session.consoleJson?.let(ConsoleReadoutJson::decode)?.numbers?.get(MachineNumber.LEVEL), session.seconds, metres)
+                val console = session.consoleJson?.let(ConsoleReadoutJson::decode)
+                val value = if (activity == CardioActivity.STAIR_CLIMBER) console?.takeUnless { it.stepsEstimated }?.steps
+                    else row.metres
+                value?.takeIf { it > 0 } ?: return@mapNotNull null
+                session.completedAt to MachineEstimate.Past(console?.numbers?.get(MachineNumber.LEVEL), session.seconds, value)
             }.let { rows ->
                 rows.filter { it.first >= cardioClock.wallMillis() - 30L * 86_400_000L }.ifEmpty { rows.takeLast(10) }
             }.map { it.second }
@@ -1281,6 +1285,7 @@ class DayViewModel @Inject constructor(
         mutate {
             if (currentDay() != dayId || uiState.value.cardio?.canSwap != true) return@mutate
             val currentBlock = uiState.value.cardio?.block ?: return@mutate
+            if (!currentBlock.allows(activity)) return@mutate
             if (currentBlock.activity.isMachine || activity.isMachine) {
                 val planId = uiState.value.planId ?: return@mutate
                 val day = plans.programFor(planId).first().days.firstOrNull { it.id == dayId } ?: return@mutate
@@ -1584,6 +1589,7 @@ class DayViewModel @Inject constructor(
         savedState[KEY_PAST_CARDIO_DAY] = DaySelection(planId, dayId)
         savedState[KEY_PAST_CARDIO_EFFORT] = null
         savedState[KEY_PAST_CARDIO] = CardioEntryDraft(block.activity, startedAt, seconds)
+        savedState[KEY_PAST_CONSOLE_STEPS] = ConsoleStepsDraft()
         savedState[KEY_PAST_CONSOLE_NUMBERS] = ConsoleNumbersDraft.create(block.activity, distanceUnit.value)
         _pastCardioSaveFailed.value = false
         _pastCardioCollision.value = false
@@ -1593,6 +1599,10 @@ class DayViewModel @Inject constructor(
         if (pastCardio.value != null && !_pastCardioSaving.value) savedState[KEY_PAST_CARDIO_EFFORT] = effort
     }
 
+    fun changePastConsoleSteps(draft: ConsoleStepsDraft) {
+        if (!_pastCardioSaving.value && pastCardio.value != null) savedState[KEY_PAST_CONSOLE_STEPS] = draft
+    }
+
     fun changePastConsoleNumbers(draft: ConsoleNumbersDraft) {
         if (!_pastCardioSaving.value && pastCardio.value != null) savedState[KEY_PAST_CONSOLE_NUMBERS] = draft
     }
@@ -1600,6 +1610,7 @@ class DayViewModel @Inject constructor(
     fun changePastCardio(draft: CardioEntryDraft) {
         val old = pastCardio.value ?: return
         if (_pastCardioSaving.value) return
+        if (draft.activity != old.activity) savedState[KEY_PAST_CONSOLE_STEPS] = ConsoleStepsDraft()
         if (draft.activity != old.activity) savedState[KEY_PAST_CONSOLE_NUMBERS] = ConsoleNumbersDraft.create(draft.activity, distanceUnit.value)
         val updated = when {
             draft.startedAt != old.startedAt -> {
@@ -1641,7 +1652,10 @@ class DayViewModel @Inject constructor(
                     val dayId = selection.dayId
                     if (executionActive || !draft.valid(cardioClock.wallMillis())) return@withLock
                     val day = plans.programFor(planId).first().days.firstOrNull { it.id == dayId } ?: return@withLock
-                    val console = if (draft.activity.isMachine) (pastConsoleNumbers.value ?: ConsoleNumbersDraft.create(draft.activity, distanceUnit.value)).readout(draft.activity) ?: return@withLock else null
+                    val steps = pastConsoleSteps.value ?: ConsoleStepsDraft()
+                    if (draft.activity == CardioActivity.STAIR_CLIMBER && !steps.valid) return@withLock
+                    val console = if (draft.activity.isMachine) (pastConsoleNumbers.value ?: ConsoleNumbersDraft.create(draft.activity, distanceUnit.value))
+                        .readout(draft.activity)?.let { if (draft.activity == CardioActivity.STAIR_CLIMBER) steps.apply(it) else it } ?: return@withLock else null
                     if (draft.activity.isMachine && pastCardioEffort.value == null) return@withLock
                     val finishDay = day.exercises.isEmpty()
                     val summary = ManualCardio.summary(draft.activity, draft.seconds)
@@ -3426,7 +3440,9 @@ class DayViewModel @Inject constructor(
                     if (rows.none { it.status == CardioSetStatus.FINISHED }) null else {
                         val console = previous.consoleJson?.let(ConsoleReadoutJson::decode)
                         MachineLastTime(previous.seconds, sessionMetres(rows, console),
-                            cloud.trotter.log.strength.domain.model.sessionDistanceEstimated(rows, console), console?.numbers?.get(MachineNumber.LEVEL))
+                            if (activity == CardioActivity.STAIR_CLIMBER) console?.stepsEstimated == true else
+                                cloud.trotter.log.strength.domain.model.sessionDistanceEstimated(rows, console),
+                            console?.numbers?.get(MachineNumber.LEVEL), console?.steps.takeIf { activity == CardioActivity.STAIR_CLIMBER })
                     }
                 }
             }, console = logged?.consoleJson?.let(ConsoleReadoutJson::decode), nextTime = nextTime, sprint = sprint, distanceUnit = distanceUnit.value, loggedSeconds = logged?.seconds, loggedSessionId = logged?.id, loggedSets = loggedSets,
@@ -3726,6 +3742,7 @@ class DayViewModel @Inject constructor(
         private const val KEY_HOLD_PAST_TARGET = "day_hold_past_target"
         private const val KEY_PAST_CARDIO_EFFORT = "day_past_cardio_effort"
         private const val KEY_PAST_CARDIO_START_SET = "day_past_cardio_start_set"
+        private const val KEY_PAST_CONSOLE_STEPS = "day_past_console_steps"
         private const val KEY_PAST_CONSOLE_NUMBERS = "day_past_console_numbers"
         private const val KEY_PAST_CARDIO = "day_past_cardio_draft"
         private const val KEY_PAST_CARDIO_DAY = "day_past_cardio_day"

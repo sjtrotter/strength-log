@@ -1152,4 +1152,19 @@ class SetupFlowViewModelTest {
         assertTrue(saved.planSettings.goalsLb.isEmpty())
     }
 
+    @Test fun `stair chip clears typed distance and uses minutes only`() = runVmTest {
+        val draft = SetupFlowFixtures.run.copy(runGoal = RunGoal.CARDIO_FITNESS,
+            longestByDistance = true, longestMetres = 5000, longestSeconds = 1200)
+        val vm = newViewModel(SavedStateHandle(mapOf("setup_initialized" to true, "setup_draft" to SetupDraftJson.encode(draft))))
+        advanceUntilIdle()
+        vm.setActivity(CardioActivity.STAIR_CLIMBER)
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.draft.longestByDistance)
+        assertNull(vm.uiState.value.draft.longestMetres)
+        assertEquals(Measure.Time(1200), answers(vm).run.longest)
+        vm.setLongestByDistance(true)
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.draft.longestByDistance)
+    }
+
 }

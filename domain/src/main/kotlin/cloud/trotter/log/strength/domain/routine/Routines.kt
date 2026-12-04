@@ -80,7 +80,7 @@ object Routines {
         } else cardio?.let {
             when (CardioFamily.of(it.activity)) {
                 CardioFamily.RUN, CardioFamily.WALK -> listOf(Muscle.HAMSTRINGS, Muscle.CALVES, Muscle.QUADS, Muscle.GLUTES)
-                CardioFamily.RIDE, CardioFamily.ELLIPTICAL -> listOf(Muscle.QUADS, Muscle.GLUTES, Muscle.HAMSTRINGS, Muscle.CALVES)
+                CardioFamily.RIDE, CardioFamily.ELLIPTICAL, CardioFamily.STAIRS -> listOf(Muscle.QUADS, Muscle.GLUTES, Muscle.HAMSTRINGS, Muscle.CALVES)
                 CardioFamily.ROW -> listOf(Muscle.QUADS, Muscle.LATS, Muscle.UPPER_BACK, Muscle.GLUTES, Muscle.HAMSTRINGS)
             }
         }.orEmpty()
@@ -90,7 +90,7 @@ object Routines {
     private fun day(work: List<CreditedExercise>, cardio: CardioBlock?): RoutineDay =
         if (work.isNotEmpty() || cardio == null) RoutineDay.LIFT else when (CardioFamily.of(cardio.activity)) {
             CardioFamily.RUN, CardioFamily.WALK -> RoutineDay.RUN
-            CardioFamily.RIDE, CardioFamily.ROW, CardioFamily.ELLIPTICAL -> RoutineDay.CARDIO
+            CardioFamily.RIDE, CardioFamily.ROW, CardioFamily.ELLIPTICAL, CardioFamily.STAIRS -> RoutineDay.CARDIO
         }
 
     private fun Move.available(equipment: Set<Equipment>) = this.equipment.all { it in equipment }

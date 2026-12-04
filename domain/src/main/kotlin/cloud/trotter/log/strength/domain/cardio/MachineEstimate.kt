@@ -40,6 +40,7 @@ object MachineEstimate {
             CardioActivity.TREADMILL_RUN, CardioActivity.TREADMILL_WALK, CardioActivity.STATIONARY_BIKE ->
                 input.speedMetresPerHour?.div(3600)
             CardioActivity.ROWER -> input.splitSecondsPer500?.let { 500.0 / it }
+            CardioActivity.STAIR_CLIMBER -> input.stepRatePerMinute?.div(60)
             else -> null
         }
         // An interval's single reading cannot describe its changing rates.
@@ -55,17 +56,18 @@ object MachineEstimate {
             else -> return null
         }
         return scaled(selectedRate, seconds, source,
-            minimum = input.atGoal.takeUnless { atGoal }, maximum = input.total.takeIf { atGoal })
+            minimum = input.atGoal.takeUnless { atGoal }, maximum = input.total.takeIf { atGoal },
+            limit = if (input.activity == CardioActivity.STAIR_CLIMBER) 100_000 else 200_000)
     }
 
-    private fun scaled(rate: Double, seconds: Int, source: Source, minimum: Int? = null, maximum: Int? = null): Estimate? {
+    private fun scaled(rate: Double, seconds: Int, source: Source, minimum: Int? = null, maximum: Int? = null, limit: Int = 200_000): Estimate? {
         if (!rate.isFinite() || rate <= 0) return null
         val raw = rate * seconds
-        if (!raw.isFinite() || raw > 200_005) return null
+        if (!raw.isFinite() || raw > limit + 5) return null
         val rounded = (raw / 10).roundToInt() * 10
-        if (rounded !in 1..200_000) return null
+        if (rounded !in 1..limit) return null
         val clamped = maximum?.let { minOf(rounded, it) } ?: minimum?.let { maxOf(rounded, it) } ?: rounded
-        return clamped.takeIf { it in 1..200_000 }?.let { Estimate(it, source) }
+        return clamped.takeIf { it in 1..limit }?.let { Estimate(it, source) }
     }
 
     /** Count for the source line, from the same sample selection as the estimate. */

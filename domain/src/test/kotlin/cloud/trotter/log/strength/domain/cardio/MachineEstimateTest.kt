@@ -71,4 +71,20 @@ class MachineEstimateTest {
         check(200000, MachineEstimate.Source.RATE,
             MachineEstimate.total(input().copy(seconds = 2000, speedMetresPerHour = 360000.0)))
     }
+    @Test fun `stair step rate`() {
+        val stairs = input().copy(activity = CardioActivity.STAIR_CLIMBER, plannedSeconds = 1200, seconds = 1200,
+            stepRatePerMinute = 60.0)
+        check(1200, MachineEstimate.Source.RATE, MachineEstimate.total(stairs))
+        check(1200, MachineEstimate.Source.RATE, MachineEstimate.total(stairs.copy(steady = false)))
+        check(100000, MachineEstimate.Source.RATE, MachineEstimate.total(stairs.copy(seconds = 20000, stepRatePerMinute = 300.0)))
+        assertNull(MachineEstimate.total(stairs.copy(seconds = 20002, stepRatePerMinute = 300.0)))
+    }
+
+    @Test fun `stair history`() {
+        val stairs = input().copy(activity = CardioActivity.STAIR_CLIMBER, plannedSeconds = 1800, seconds = 1800,
+            level = 8.0, history = listOf(past(seconds = 1200, value = 1100), past(seconds = 1200, value = 1200), past(seconds = 1200, value = 1300)))
+        check(1800, MachineEstimate.Source.HISTORY, MachineEstimate.total(stairs))
+        assertNull(MachineEstimate.total(stairs.copy(steady = false)))
+    }
+
 }

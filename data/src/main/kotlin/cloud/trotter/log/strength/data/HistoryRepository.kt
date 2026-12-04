@@ -31,6 +31,7 @@ import cloud.trotter.log.strength.data.serialization.SetDto
 import cloud.trotter.log.strength.data.serialization.SlotRuleJson
 import cloud.trotter.log.strength.domain.cardio.ManualCardio
 import cloud.trotter.log.strength.domain.cardio.CardioBlocks
+import cloud.trotter.log.strength.domain.model.allows
 import cloud.trotter.log.strength.domain.model.CardioActivity
 import cloud.trotter.log.strength.domain.model.CardioMode
 import cloud.trotter.log.strength.domain.model.CardioSetResult
@@ -200,6 +201,9 @@ class HistoryRepository(
         db.withTransaction {
             val session = cardioSessionDao.byId(id) ?: return@withTransaction
             val results = cardioSetResultDao.forSession(id)
+            require(activity != CardioActivity.STAIR_CLIMBER || results.all { requireNotNull(it.toDomainOrNull()).allows(activity) }) { "incompatible activity and cardio set" }
+            require(session.consoleJson?.let { ConsoleReadoutJson.decode(it).allows(activity) } != false)
+            require(console?.allows(activity) != false)
             val summary = ManualCardio.summary(activity, session.seconds)
             val editedSeconds = seconds?.takeIf { results.size == 1 }
             if (editedSeconds != null) {
@@ -209,6 +213,7 @@ class HistoryRepository(
                     editedSeconds, metres, readingAtEnd, prescribed = session.consoleJson?.let {
                         ConsoleReadoutJson.decode(it).planned
                     } == true, distanceEdited = distanceEdited))
+                require(edited.allows(activity)) { "incompatible activity and cardio set" }
                 if (editedSeconds != result.elapsedSeconds || metres != result.metres || readingAtEnd != null ||
                     edited.distanceSource?.name != result.distanceSource) {
                     cardioSetResultDao.update(result.copy(
@@ -225,7 +230,8 @@ class HistoryRepository(
             }
             val previousConsole = session.consoleJson?.let(ConsoleReadoutJson::decode)
             val updatedConsole = console?.copy(planned = previousConsole?.planned == true, totalMetres = previousConsole?.totalMetres,
-                steps = previousConsole?.steps, stepsEstimated = previousConsole?.stepsEstimated == true)
+                steps = if (activity == CardioActivity.STAIR_CLIMBER) console.steps else previousConsole?.steps,
+                stepsEstimated = if (activity == CardioActivity.STAIR_CLIMBER) console.stepsEstimated else previousConsole?.stepsEstimated == true)
             cardioSessionDao.update(session.copy(
                 consoleJson = if (activity.isMachine) updatedConsole?.let(ConsoleReadoutJson::encode) ?: session.consoleJson
                     else previousConsole?.copy(numbers = emptyMap(), custom = emptyList())?.let(ConsoleReadoutJson::encode),

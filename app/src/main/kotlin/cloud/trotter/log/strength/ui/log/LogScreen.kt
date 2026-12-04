@@ -1,6 +1,7 @@
 package cloud.trotter.log.strength.ui.log
 
 import cloud.trotter.log.strength.ui.day.ConsoleNumberLines
+import cloud.trotter.log.strength.ui.day.ConsoleStepsDraft
 import cloud.trotter.log.strength.ui.day.ConsoleNumbersDraft
 
 import cloud.trotter.log.strength.ui.day.receipt.spokenSides
@@ -124,6 +125,8 @@ import cloud.trotter.log.strength.ui.day.CardioSummary
 @Composable
 fun LogScreen(
     state: LogUiState, actions: LogActions,
+    cardioEditSteps: ConsoleStepsDraft? = null,
+    onCardioEditSteps: (ConsoleStepsDraft) -> Unit = {},
     cardioEditNumbers: ConsoleNumbersDraft? = null,
     onCardioEditNumbers: (ConsoleNumbersDraft) -> Unit = {},
     cardioEditGps: CardioEditGps? = null,
@@ -295,6 +298,7 @@ fun LogScreen(
                 gps = cardioEditGps, reading = cardioEditReading, onReadingChange = actions.onCardioEditReadingChange,
                 onDistanceEdited = actions.onCardioEditDistanceTyped,
                 consoleNumbers = cardioEditNumbers, onConsoleNumbers = onCardioEditNumbers,
+                consoleSteps = cardioEditSteps, onConsoleSteps = onCardioEditSteps,
             )
         }
     }

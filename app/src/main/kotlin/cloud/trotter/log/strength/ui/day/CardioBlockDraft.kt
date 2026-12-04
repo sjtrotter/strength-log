@@ -15,8 +15,8 @@ enum class CardioTemplate {
 
     /** The "Start from" block for [activity]; the day editor and today's swap share it. */
     fun block(activity: CardioActivity): CardioBlock = CardioBlocks.fromLegacy(
-        CardioSuggestion("", "", hard = this != EASY), this == INTERVALS, activity,
-    )
+        CardioSuggestion("", "", hard = this != EASY), this == INTERVALS, if (activity == CardioActivity.STAIR_CLIMBER) CardioActivity.STATIONARY_BIKE else activity,
+    ).copy(activity = activity)
 }
 
 /** Canonical seconds/metres and the open set page survive process death together. */

@@ -177,6 +177,10 @@ private fun runWhyLine(state: ReceiptProgressState, name: String): String? {
 @Composable
 internal fun ReceiptCardioDistance(sets: List<CardioSetResult>, console: ConsoleReadout?, activity: CardioActivity?) {
     if (console == null) return
+    if (activity == CardioActivity.STAIR_CLIMBER) {
+        cloud.trotter.log.strength.ui.day.ConsoleStepsLine(console)
+        return
+    }
     val metres = sessionMetres(sets, console) ?: return
     val unit = distanceUnitFor(activity)
     val estimated = sessionDistanceEstimated(sets, console)

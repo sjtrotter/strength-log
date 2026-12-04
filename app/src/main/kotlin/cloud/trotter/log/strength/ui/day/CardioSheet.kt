@@ -58,7 +58,7 @@ internal fun WorkoutCardioSheet(
     var menuOpen by remember { mutableStateOf(false) }
     var swapping by rememberSaveable { mutableStateOf(false) }
     if (swapping) {
-        CardioSwapSheet(block.activity,
+        CardioSwapSheet(block.activity, block = block,
             onSwap = { activity, template ->
                 swapping = false
                 actions.onSwapCardio(activity, template)

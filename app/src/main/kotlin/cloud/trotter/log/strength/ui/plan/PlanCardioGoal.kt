@@ -190,7 +190,7 @@ private fun TimedGoalFields(draft: PlanGoalDraft, onChange: (PlanGoalDraft) -> U
         )
         ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             CardioActivity.entries.forEach { option ->
-                DropdownMenuItem(text = { Text(cardioActivityName(option)) }, onClick = {
+                DropdownMenuItem(enabled = option != CardioActivity.STAIR_CLIMBER, text = { Text(cardioActivityName(option)) }, onClick = {
                     focusManager.clearFocus()
                     onChange(draft.copy(activity = option.name))
                     expanded = false

@@ -8,6 +8,7 @@ import cloud.trotter.log.strength.domain.model.ReadingSource
 import cloud.trotter.log.strength.domain.model.Measure
 import cloud.trotter.log.strength.domain.units.ClockText
 import cloud.trotter.log.strength.data.serialization.ConsoleReadoutJson
+import cloud.trotter.log.strength.domain.model.allows
 import cloud.trotter.log.strength.domain.model.CardioActivity
 import cloud.trotter.log.strength.domain.model.CardioRole
 import cloud.trotter.log.strength.domain.model.CardioSetResult
@@ -346,6 +347,7 @@ object HistoryCsvReader {
             },
             readingSource = cells.optional(HistoryField.READING_SOURCE).takeIf { it.isNotBlank() }?.let(ReadingSource::valueOf),
         )
+        require(result.allows(activity)) { "incompatible activity and cardio set" }
         ParsedCardioSet(
             line = cells.line,
             key = listOf(cells.required(HistoryField.DATE), cells.required(HistoryField.WORKOUT_NAME),
@@ -385,7 +387,7 @@ object HistoryCsvReader {
 
         fun session(): PreviewCardioSession {
             first.consoleJson?.let { text ->
-                try { ConsoleReadoutJson.decode(text).validate(sets) } catch (error: IllegalArgumentException) {
+                try { ConsoleReadoutJson.decode(text).also { require(it.allows(first.activity)) }.validate(sets) } catch (error: IllegalArgumentException) {
                     throw CsvImportError.MalformedRow(first.line, error.message ?: "invalid console", error)
                 }
             }

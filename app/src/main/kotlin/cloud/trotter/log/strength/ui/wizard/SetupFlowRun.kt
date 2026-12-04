@@ -206,16 +206,17 @@ internal fun WhereStep(state: SetupFlowUiState, actions: SetupFlowActions) {
                 CardioActivity.OUTDOOR_WALK to R.string.setup_flow_activity_walk,
                 CardioActivity.STATIONARY_BIKE to R.string.setup_flow_activity_bike,
                 CardioActivity.ROWER to R.string.setup_flow_activity_row,
-                CardioActivity.ELLIPTICAL to R.string.setup_flow_activity_elliptical).forEach { (option, label) ->
+                CardioActivity.ELLIPTICAL to R.string.setup_flow_activity_elliptical,
+                CardioActivity.STAIR_CLIMBER to R.string.cardio_stair_climber).forEach { (option, label) ->
                 SetupChip(activity == option, { actions.onActivity(option) }) { Text(stringResource(label)) }
             }
         }
     }
     SetupLabel(stringResource(if (CardioFamily.of(run.activity) != CardioFamily.RUN) R.string.setup_flow_longest_session
         else if (run.shortLadderGate) R.string.setup_flow_longest_run_nonstop else R.string.setup_flow_longest_run))
-    SetupSegments(listOf(stringResource(R.string.setup_flow_longest_minutes), stringResource(R.string.setup_flow_longest_distance)),
+    if (activity != CardioActivity.STAIR_CLIMBER) SetupSegments(listOf(stringResource(R.string.setup_flow_longest_minutes), stringResource(R.string.setup_flow_longest_distance)),
         if (draft.longestByDistance) 1 else 0) { actions.onLongestByDistance(it == 1) }
-    if (draft.longestByDistance) SetupDistance(draft.longestMetres, activity, actions.onLongest)
+    if (activity != CardioActivity.STAIR_CLIMBER && draft.longestByDistance) SetupDistance(draft.longestMetres, activity, actions.onLongest)
     else {
         val change: (Double?) -> Unit = { actions.onLongest(it?.toInt()?.times(60)) }
         NumberField(value = draft.longestSeconds?.takeIf { it > 0 }?.let { (it / 60).toDouble() },

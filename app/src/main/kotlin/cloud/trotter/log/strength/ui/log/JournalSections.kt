@@ -257,6 +257,7 @@ private fun familyWeekLabel(family: CardioFamily): Int = when (family) {
     CardioFamily.ROW -> R.string.log_week_distance_row
     CardioFamily.WALK -> R.string.log_week_distance_walk
     CardioFamily.ELLIPTICAL -> R.string.log_week_distance_elliptical
+    CardioFamily.STAIRS -> R.string.cardio_stair_climber
 }
 
 private val WEEKDAY_INITIALS = listOf(

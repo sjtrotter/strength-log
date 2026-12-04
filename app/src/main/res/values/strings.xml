@@ -1687,4 +1687,9 @@
     <string name="console_floors_value">%1$s floors</string>
     <string name="console_set_not_done">Set %1$d not done</string>
     <string name="console_set_completed">Set %1$d completed</string>
+    <string name="cardio_stair_climber">Stair climber</string>
+    <string name="cardio_steps">Steps</string>
+    <string name="cardio_steps_value">%1$s steps</string>
+    <string name="machine_stairs_timed_only">Stair climber takes timed sets</string>
+    <string name="console_estimated_from_step_rate">Estimated from %1$s steps/min</string>
 </resources>

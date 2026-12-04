@@ -13,10 +13,12 @@ object CardioBlocks {
     fun legacyModeOf(activity: CardioActivity): CardioMode = when (activity) {
         CardioActivity.ROAD_RUN, CardioActivity.TRAIL_RUN, CardioActivity.TRACK_RUN -> CardioMode.OUTDOOR_RUN
         CardioActivity.TREADMILL_RUN -> CardioMode.TREADMILL
+        CardioActivity.STAIR_CLIMBER -> CardioMode.LOW_IMPACT
         else -> CardioMode.LOW_IMPACT
     }
 
     fun fromLegacy(suggestion: CardioSuggestion, fiveK: Boolean, activity: CardioActivity): CardioBlock {
+        require(activity != CardioActivity.STAIR_CLIMBER) { "legacy plans have no stair activity" }
         val steps = CardioIntervals.plan(suggestion, fiveK).steps
         return CardioBlock(activity, steps.mapIndexed { index, step ->
             CardioSetSpec(

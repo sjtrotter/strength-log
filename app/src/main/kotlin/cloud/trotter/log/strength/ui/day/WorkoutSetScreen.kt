@@ -582,7 +582,7 @@ private fun WorkoutCardio(state: DayUiState, actions: DayActions) {
                 Text(stringResource(R.string.set_edit_done), style = MaterialTheme.typography.titleMedium)
             }
             CardioSummary(run?.resultSets ?: cardio.loggedSets, run?.results?.sumOf { it.seconds } ?: cardio.loggedSeconds ?: 0,
-                if (run != null) run.block.activity else cardio.loggedActivity)
+                if (run != null) run.block.activity else cardio.loggedActivity, console = cardio.console)
         } else if (spec != null) {
             Text(position.orEmpty(), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             val sprintRep = cardio.sprintRep

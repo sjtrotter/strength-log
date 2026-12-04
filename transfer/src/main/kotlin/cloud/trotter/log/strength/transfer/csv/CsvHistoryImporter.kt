@@ -119,7 +119,7 @@ object CsvHistoryImporter {
                     session = CardioSessionEntity(
                         dayId = it.dayId, mode = it.mode, hard = it.hard, label = it.label,
                         startedAt = it.startedAt, completedAt = it.completedAt, seconds = it.seconds,
-                        stepsCompleted = it.stepsCompleted, activity = it.activity,
+                        stepsCompleted = it.stepsCompleted, activity = it.activity, consoleJson = it.consoleJson,
                     ),
                     sets = it.sets,
                 )
@@ -150,10 +150,10 @@ object CsvHistoryImporter {
     /** Set rows preserve the activity and every ordered set fact as well. */
     private fun cardioSetsFingerprint(session: CardioSessionEntity, sets: List<CardioSetResult>): List<Any?> =
         cardioSummaryFingerprint(session) + listOf(
-            session.activity,
+            session.activity, session.consoleJson,
             sets.map { set ->
                 listOf(set.spec.role, set.spec.end, set.spec.aim, set.spec.hard, set.status,
-                    set.elapsedSeconds, set.metres, set.distanceSource)
+                    set.elapsedSeconds, set.metres, set.distanceSource, set.metresAtEnd, set.secondsAtEnd, set.readingSource)
             },
         )
 

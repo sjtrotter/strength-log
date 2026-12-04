@@ -1,5 +1,10 @@
 package cloud.trotter.log.strength.ui.day
 
+import cloud.trotter.log.strength.domain.model.ConsoleReadout
+import cloud.trotter.log.strength.domain.model.sessionMetres
+import cloud.trotter.log.strength.domain.model.sessionDistanceEstimated
+import cloud.trotter.log.strength.domain.model.estimatedDistance
+
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -141,7 +146,7 @@ internal fun List<CardioSessionEntity>.loggedToday(
 }
 
 @Composable
-internal fun CardioSummary(sets: List<CardioSetResult>, seconds: Int, activity: CardioActivity?, modifier: Modifier = Modifier) {
+internal fun CardioSummary(sets: List<CardioSetResult>, seconds: Int, activity: CardioActivity?, modifier: Modifier = Modifier, console: ConsoleReadout? = null) {
     Column(modifier) {
         Text(stringResource(R.string.day_cardio_logged, formatCardioTime(seconds)))
         Text(stringResource(R.string.cardio_outcomes,
@@ -150,12 +155,22 @@ internal fun CardioSummary(sets: List<CardioSetResult>, seconds: Int, activity: 
             sets.count { it.status == CardioSetStatus.SKIPPED }))
         val performed = sets.filter { it.status != CardioSetStatus.SKIPPED }
         val distance = performed.mapNotNull { it.metres }
-        Text(when {
+        val total = sessionMetres(sets, console)
+        val estimated = sessionDistanceEstimated(sets, console) || (total == null && performed.any { it.estimatedDistance() })
+        val value = total?.let { if (estimated) estimatedDistanceText(it, distanceUnitFor(activity)) else distanceUnitFor(activity).format(it) }
+        val displayed = value?.let { if (estimated) stringResource(R.string.cardio_distance_about, it)
+            else if (console?.totalMetres != null && performed.any { set -> set.metres == null })
+                stringResource(R.string.cardio_distance_console, it) else it }
+        val distanceLine = when {
+            displayed != null -> stringResource(R.string.cardio_distance_total, displayed)
             distance.isEmpty() -> stringResource(R.string.cardio_distance_unknown)
-            distance.size == performed.size -> stringResource(R.string.cardio_distance_total, distanceUnitFor(activity).format(distance.sum()))
-            else -> stringResource(R.string.cardio_distance_recorded, distanceUnitFor(activity).format(distance.sum()))
-        })
-        if (activity != null) CardioPace.ofWork(activity, sets, LocalDistanceUnit.current)?.let {
+            else -> stringResource(R.string.cardio_distance_recorded, if (estimated)
+                stringResource(R.string.cardio_distance_about, estimatedDistanceText(distance.sum(), distanceUnitFor(activity)))
+                else distanceUnitFor(activity).format(distance.sum()))
+        }
+        val spoken = if (estimated) stringResource(R.string.cardio_distance_estimated, distanceLine) else distanceLine
+        Text(distanceLine, modifier = Modifier.semantics { contentDescription = spoken })
+        if (activity != null && !performed.any { it.estimatedDistance() }) CardioPace.ofWork(activity, sets, LocalDistanceUnit.current)?.let {
             val spoken = spokenPace(it)
             Text(stringResource(R.string.cardio_pace, it.text),
                 modifier = Modifier.semantics { contentDescription = spoken })

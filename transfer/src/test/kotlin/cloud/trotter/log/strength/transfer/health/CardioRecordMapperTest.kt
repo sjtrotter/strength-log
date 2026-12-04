@@ -81,4 +81,17 @@ class CardioRecordMapperTest {
         id = 42, dayId = "A", mode = mode, hard = false, label = "Easy Zone 2",
         startedAt = start, completedAt = end, seconds = 60, stepsCompleted = 0,
     )
+
+    @Test fun `machine session carries no distance`() {
+        val console = cloud.trotter.log.strength.data.serialization.ConsoleReadoutJson.encode(
+            cloud.trotter.log.strength.domain.model.ConsoleReadout(planned = true, totalMetres = 3500,
+                numbers = mapOf(cloud.trotter.log.strength.domain.model.MachineNumber.HEART_RATE to 142.0)))
+        val session = cardio(mode = "TREADMILL").copy(activity = "TREADMILL_RUN", consoleJson = console)
+        val record = requireNotNull(CardioRecordMapper.toExerciseSession(session))
+        val withoutConsole = requireNotNull(CardioRecordMapper.toExerciseSession(session.copy(consoleJson = null)))
+        assertEquals(withoutConsole, record)
+        assertTrue(record.laps.isEmpty())
+        assertTrue(record.segments.isEmpty())
+    }
+
 }

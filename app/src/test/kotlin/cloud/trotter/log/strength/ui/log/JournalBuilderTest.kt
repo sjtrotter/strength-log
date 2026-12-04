@@ -896,4 +896,18 @@ class JournalBuilderTest {
     fun calendar_renders_nothing_without_history() {
         assertNull(JournalBuilder.calendar(emptyList(), 0, today, zone))
     }
+
+    @Test fun `weekly distance counts typed and console totals only`() {
+        val json = cloud.trotter.log.strength.data.serialization.ConsoleReadoutJson.encode(
+            cloud.trotter.log.strength.domain.model.ConsoleReadout(planned = true, totalMetres = 2100))
+        val sessions = listOf(cardioSession(1), cardioSession(2), cardioSession(3).copy(consoleJson = json))
+        val sets = mapOf(1L to listOf(cardioResult(3000)),
+            2L to listOf(cardioResult(4000).copy(distanceSource = DistanceSource.ESTIMATED)),
+            3L to listOf(cardioResult(500), cardioResult(null)))
+        assertEquals(listOf(WeeklyDistance(CardioFamily.RUN, 5100, 1)),
+            JournalBuilder.weeklyDistance(sessions, sets, distanceToday, zone))
+        assertTrue(JournalBuilder.cardioTrends(listOf(sessions[1], sessions[1].copy(id = 4)),
+            mapOf(2L to sets.getValue(2L), 4L to sets.getValue(2L)), zone).isEmpty())
+    }
+
 }

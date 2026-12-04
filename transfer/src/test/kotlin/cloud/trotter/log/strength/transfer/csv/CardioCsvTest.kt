@@ -3,6 +3,10 @@ package cloud.trotter.log.strength.transfer.csv
 import cloud.trotter.log.strength.data.SessionHistorySnapshot
 import cloud.trotter.log.strength.data.catalog.ExerciseCatalog
 import cloud.trotter.log.strength.data.db.entity.CardioSessionEntity
+import cloud.trotter.log.strength.data.serialization.ConsoleReadoutJson
+import cloud.trotter.log.strength.domain.model.ConsoleReadout
+import cloud.trotter.log.strength.domain.model.CustomNumber
+import cloud.trotter.log.strength.domain.model.ReadingSource
 import cloud.trotter.log.strength.domain.units.WeightUnit
 import cloud.trotter.log.strength.domain.cardio.CardioBlocks
 import cloud.trotter.log.strength.domain.model.CardioActivity
@@ -180,7 +184,7 @@ class CardioCsvTest {
         val rows = Csv.parse(exportSets(sets)).drop(1)
         assertEquals(11, rows.size)
         rows.forEachIndexed { index, row ->
-            assertEquals(32, row.size) // #644: six side columns after RIR.
+            assertEquals(36, row.size) // Console and at-goal readings follow the original columns.
             assertEquals("cardio", cell(row, "Set Type"))
             assertEquals((index + 1).toString(), cell(row, "Set Order"))
             assertEquals(if (index == 0) "5:00" else "2:00", cell(row, "Target"))
@@ -457,4 +461,73 @@ class CardioCsvTest {
         id = 1, dayId = "A", mode = "OUTDOOR_RUN", hard = false, label = label,
         startedAt = 1_000, completedAt = 91_000, seconds = 90, stepsCompleted = 1,
     )
+
+    @Test fun `readings and console JSON round trip with punctuation in a custom name`() {
+        val json = ConsoleReadoutJson.encode(ConsoleReadout(planned = true, custom = listOf(CustomNumber("a;=\"b,c", 1.25))))
+        for (source in ReadingSource.entries) {
+            val set = CardioSetResult(CardioSetSpec(CardioRole.WORK, Measure.Time(1500)), CardioSetStatus.FINISHED,
+                1620, 3650, if (source == ReadingSource.ESTIMATED) DistanceSource.ESTIMATED else DistanceSource.MANUAL,
+                3380, 1500, source)
+            val session = setSession(listOf(set)).copy(consoleJson = json)
+            val csv = HistoryCsvWriter.export(emptyList(), emptyList(), WeightUnit.LB, ZoneOffset.UTC,
+                listOf(session), mapOf(session.id to listOf(set)))
+            val cells = Csv.parse(csv)[1]
+            assertEquals("3380", cell(cells, "Distance At Goal"))
+            assertEquals("25:00", cell(cells, "Time At Goal"))
+            assertEquals(source.name, cell(cells, "Reading Source"))
+            assertEquals(json, cell(cells, "Console"))
+            val imported = CsvHistoryImporter.commit(preview(csv), emptyMap()).cardioSessions.single()
+            assertEquals(listOf(set), imported.sets)
+            assertEquals(json, imported.session.consoleJson)
+            // Header order is irrelevant even for the new columns.
+            val rows = Csv.parse(csv)
+            val reordered = rows.joinToString("\r\n") { Csv.writeRow(it.reversed()) }
+            assertEquals(imported, CsvHistoryImporter.commit(preview(reordered), emptyMap()).cardioSessions.single())
+        }
+    }
+
+    @Test fun `25 30 session over 25 minutes of sets returns with twenty FINISHED sets`() {
+        val sets = List(20) { index -> CardioSetResult(CardioSetSpec(
+            if (index % 2 == 0) CardioRole.WORK else CardioRole.RECOVERY,
+            Measure.Time(if (index % 2 == 0) 60 else 90)), CardioSetStatus.FINISHED,
+            if (index % 2 == 0) 60 else 90, secondsAtEnd = if (index % 2 == 0) 60 else 90) }
+        val json = ConsoleReadoutJson.encode(ConsoleReadout(planned = true, totalMetres = 3379))
+        val session = setSession(sets).copy(activity = "TREADMILL_RUN", mode = "TREADMILL", seconds = 1530,
+            consoleJson = json)
+        val csv = HistoryCsvWriter.export(emptyList(), emptyList(), WeightUnit.LB, ZoneOffset.UTC,
+            listOf(session), mapOf(session.id to sets))
+        val imported = CsvHistoryImporter.commit(preview(csv), emptyMap()).cardioSessions.single()
+        assertEquals(1530, imported.session.seconds)
+        assertEquals(imported.session.completedAt - 1530000, imported.session.startedAt)
+        assertEquals(20, imported.session.stepsCompleted)
+        assertEquals(sets, imported.sets)
+        assertEquals(json, imported.session.consoleJson)
+        val withoutDuration = (1..20).fold(csv) { text, row -> changeCell(text, row, "Duration", "") }
+        assertEquals(1500, preview(withoutDuration).cardioSessions.single().seconds)
+    }
+
+    @Test fun `differing imports kept for session duration readings sources and console`() {
+        val set = CardioSetResult(CardioSetSpec(CardioRole.WORK, Measure.Time(90)), CardioSetStatus.FINISHED,
+            100, 200, DistanceSource.MANUAL, 180, 90, ReadingSource.TYPED)
+        val session = setSession(listOf(set)).copy(consoleJson = ConsoleReadoutJson.encode(ConsoleReadout(planned = true)))
+        val csv = HistoryCsvWriter.export(emptyList(), emptyList(), WeightUnit.LB, ZoneOffset.UTC,
+            listOf(session), mapOf(session.id to listOf(set)))
+        val existing = SessionHistorySnapshot(WeightUnit.LB, emptyList(), emptyList(),
+            listOf(session), mapOf(session.id to listOf(set)))
+        assertTrue(CsvHistoryImporter.commit(preview(csv), emptyMap(), existing).cardioSessions.isEmpty())
+        val variants = listOf("Duration" to "0:01:41", "Distance At Goal" to "179", "Time At Goal" to "1:29",
+            "Reading Source" to "GPS", "Console" to ConsoleReadoutJson.encode(ConsoleReadout()))
+        for ((column, value) in variants) {
+            assertEquals(1, CsvHistoryImporter.commit(preview(changeCell(csv, 1, column, value)), emptyMap(), existing).cardioSessions.size, column)
+        }
+    }
+
+    @Test fun `invalid console and a total with complete set distances are malformed rows`() {
+        val csv = exportSets(mixedSets())
+        assertFailsWith<CsvImportError.MalformedRow> { preview(changeCell(csv, 1, "Console", "{}")) }
+        val allDistances = listOf(mixedSets().first())
+        val invalid = changeCell(exportSets(allDistances), 1, "Console", """{"v":1,"totalMetres":500}""")
+        assertFailsWith<CsvImportError.MalformedRow> { preview(invalid) }
+    }
+
 }

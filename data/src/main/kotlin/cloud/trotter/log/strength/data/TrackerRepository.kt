@@ -956,6 +956,7 @@ class TrackerRepository(
         require(session.activity == null || CardioActivity.entries.any { it.name == session.activity }) {
             "cardio activity must be stored as CardioActivity.name"
         }
+        session.consoleJson?.let { cloud.trotter.log.strength.data.serialization.ConsoleReadoutJson.decode(it).validate(sets) }
         val ownerId = session.planId
         val unit = settings.unitFlow.first()
         return withDiagnostics { events ->

@@ -287,6 +287,7 @@ fun LogScreen(
                 startEditable = false,
                 completedAt = state.cardioEditCompletedAt ?: draft.completedAt,
                 gps = cardioEditGps, reading = cardioEditReading, onReadingChange = actions.onCardioEditReadingChange,
+                onDistanceEdited = actions.onCardioEditDistanceTyped,
             )
         }
     }
@@ -314,7 +315,7 @@ private fun CardioSessionCard(item: SessionListItem, showPlanNames: Boolean, onE
             if (item.cardioSets.isEmpty()) Text(summary, color = TextSecondary, style = MaterialTheme.typography.bodySmall)
         }
         if (item.cardioSets.isNotEmpty()) {
-            cloud.trotter.log.strength.ui.day.CardioSummary(item.cardioSets, item.cardioSeconds, item.activity)
+            cloud.trotter.log.strength.ui.day.CardioSummary(item.cardioSets, item.cardioSeconds, item.activity, console = item.console)
             var workIndex = 0
             item.cardioSets.forEach { set ->
                 val label = if (set.spec.role == CardioRole.WORK) {
@@ -756,6 +757,7 @@ data class LogActions(
     val onCardioEditReadingChange: (String) -> Unit = {},
     val onSaveCardioEdit: () -> Unit = {},
     val onDismissCardioEdit: () -> Unit = {},
+    val onCardioEditDistanceTyped: () -> Unit = {},
 )
 
 @Preview(showBackground = true, heightDp = 700, backgroundColor = 0xFF0D0D0F)

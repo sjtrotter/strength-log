@@ -1,5 +1,7 @@
 package cloud.trotter.log.strength.domain.progression
 
+import cloud.trotter.log.strength.domain.model.estimatedDistance
+import cloud.trotter.log.strength.domain.model.estimatedReading
 import cloud.trotter.log.strength.domain.model.CardioBlock
 import cloud.trotter.log.strength.domain.model.CardioRole
 import cloud.trotter.log.strength.domain.model.CardioSetResult
@@ -100,8 +102,9 @@ object CardioMeasures {
             (FinishedRule.finished(result) ?: (result.status == CardioSetStatus.FINISHED &&
                 (!block.openEnded || end !is Measure.Time || result.elapsedSeconds >= end.seconds))) &&
                 when (val aim = result.spec.aim) {
-                    is Measure.Distance -> FinishedRule.reading(result)?.let { it >= aim.metres } == true
-                    is Measure.Time -> FinishedRule.reading(result)?.let { it <= aim.seconds } == true
+                    is Measure.Distance -> !result.estimatedReading() && !(result.estimatedDistance() && result.readingSource == null) &&
+                        FinishedRule.reading(result)?.let { it >= aim.metres } == true
+                    is Measure.Time -> !result.estimatedReading() && FinishedRule.reading(result)?.let { it <= aim.seconds } == true
                     null -> true
                 }
         }

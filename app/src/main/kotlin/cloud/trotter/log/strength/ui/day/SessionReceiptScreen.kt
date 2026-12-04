@@ -222,6 +222,11 @@ internal fun SessionReceiptScreen(
                 }
             }
         }
+        if (receipt.cardioRows.isNotEmpty()) {
+            Box(Modifier.padding(horizontal = 16.dp)) {
+                cloud.trotter.log.strength.ui.day.receipt.ReceiptCardioDistance(progress.cardioResults, progress.console, receipt.activity)
+            }
+        }
         if (receipt.cardioRows.isNotEmpty() && progress.cardioSessionId != null) {
             Box(Modifier.padding(horizontal = 16.dp)) {
                 CardioEffortRow(progress.cardioEffort, onCardioEffort, "receipt-cardio-effort")

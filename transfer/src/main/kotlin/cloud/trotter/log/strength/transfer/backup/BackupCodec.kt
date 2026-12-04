@@ -8,6 +8,7 @@ import cloud.trotter.log.strength.data.db.entity.PlanEntity
 import cloud.trotter.log.strength.data.db.entity.PlanOrigin
 import cloud.trotter.log.strength.data.db.entity.Slot
 import cloud.trotter.log.strength.data.serialization.CardioRouteJson
+import cloud.trotter.log.strength.data.serialization.ConsoleReadoutJson
 import cloud.trotter.log.strength.data.serialization.CardioBlockJson
 import cloud.trotter.log.strength.data.serialization.CardioDto
 import cloud.trotter.log.strength.data.serialization.CardioRuleJson
@@ -118,6 +119,21 @@ class BackupCodec(private val maxBytes: Long = DEFAULT_MAX_BYTES) {
             )))
         } else raw
 
+        if (version in 1..35) {
+            (obj["cardioSessions"] as? JsonArray)?.forEach { value ->
+                val session = value as? JsonObject ?: return@forEach
+                if (session["console"] != null && session["console"] != JsonNull) {
+                    throw BackupError.Inconsistent("console requires schema v36")
+                }
+                (session["sets"] as? JsonArray)?.forEach { row ->
+                    val set = row as? JsonObject
+                    if ((set?.get("distanceSource") as? JsonPrimitive)?.content == "ESTIMATED" ||
+                        (set?.get("readingSource") as? JsonPrimitive)?.content == "ESTIMATED") {
+                        throw BackupError.Inconsistent("estimated sources require schema v36")
+                    }
+                }
+            }
+        }
         if (version in 1..34) requireV35ShapesAbsent(obj)
         if (version in 1..32) requireSidesAbsent(obj)
         if (version in 1..33) requireV34ShapesAbsent(obj)
@@ -166,7 +182,7 @@ class BackupCodec(private val maxBytes: Long = DEFAULT_MAX_BYTES) {
             // program shape is valid and how it restores. A newer version is
             // still rejected loudly rather than silently misread.
             1, 2, 3, 4 -> withLegacyUnknownBodyweight(decodeCurrent(requireLegacySessionBodyweights(obj), version))
-            5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34,
+            5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35,
             CURRENT_SCHEMA_VERSION -> decodeCurrent(obj, version)
             else -> throw BackupError.UnsupportedSchemaVersion(version, CURRENT_SCHEMA_VERSION)
         }
@@ -1086,6 +1102,14 @@ class BackupCodec(private val maxBytes: Long = DEFAULT_MAX_BYTES) {
             }
             if (session.activity != null && CardioActivity.entries.none { it.name == session.activity }) {
                 throw BackupError.Inconsistent("unknown cardio activity '${session.activity}' in session ${session.id}")
+            }
+            session.console?.let { text ->
+                decodePayload("console in session ${session.id}") {
+                    ConsoleReadoutJson.decode(text).validate(session.sets.map { set ->
+                        CardioSetResult(CardioBlockJson.decodeSet(set.specJson), CardioSetStatus.valueOf(set.status),
+                            set.elapsedSeconds, set.metres, set.distanceSource?.let(DistanceSource::valueOf))
+                    })
+                }
             }
             for (set in session.sets) {
                 if (set.id <= 0 || !ids.add(set.id)) {

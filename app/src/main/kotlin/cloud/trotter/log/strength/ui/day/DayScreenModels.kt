@@ -378,6 +378,7 @@ data class CardioCardState(
     val gpsSets: List<CardioGpsSet> = emptyList(),
     val sprint: SprintStartUi? = null,
     val sprintRep: SprintRepUi? = null,
+    val console: cloud.trotter.log.strength.domain.model.ConsoleReadout? = null,
 )
 
 data class SprintStartUi(val dose: SprintDose, val shortenedReps: Int?, val daysSince: Long?, val spacingDays: Int,

@@ -67,7 +67,7 @@ class HistoryCsvWriterTest {
         // #644: six side columns follow RIR.
         assertEquals(listOf("Activity", "Role", "Target", "Aim", "Hard", "Status", "Distance Source",
             "Steps Completed", "Cardio Mode", "RIR", "Left Weight", "Left Reps", "Left Seconds",
-            "Right Weight", "Right Reps", "Right Seconds"), header.drop(16))
+            "Right Weight", "Right Reps", "Right Seconds", "Distance At Goal", "Time At Goal", "Reading Source", "Console"), header.drop(16))
     }
 
     @Test

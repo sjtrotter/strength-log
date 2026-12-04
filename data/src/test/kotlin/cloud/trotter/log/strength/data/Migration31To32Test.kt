@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import cloud.trotter.log.strength.data.db.MIGRATION_31_32
 import cloud.trotter.log.strength.data.db.MIGRATION_32_33
 import cloud.trotter.log.strength.data.db.MIGRATION_33_34
+import cloud.trotter.log.strength.data.db.MIGRATION_34_35
 import cloud.trotter.log.strength.data.db.StrengthDatabase
 import kotlin.test.assertNull
 import kotlin.test.assertEquals
@@ -31,14 +32,14 @@ class Migration31To32Test {
         helper.close()
         repeat(2) {
             val db = Room.databaseBuilder(context, StrengthDatabase::class.java, name)
-                .addMigrations(MIGRATION_31_32, MIGRATION_32_33, MIGRATION_33_34).allowMainThreadQueries().build()
+                .addMigrations(MIGRATION_31_32, MIGRATION_32_33, MIGRATION_33_34, MIGRATION_34_35).allowMainThreadQueries().build()
             try {
                 val entry = db.cardioSessionDao().all().single()
                 assertNull(entry.progressionUndoJson)
                 assertEquals("GOOD", entry.effort)
                 assertEquals(12L, entry.id)
                 db.openHelper.writableDatabase.query("PRAGMA table_info(cardio_session)").use { cursor ->
-                    cursor.moveToLast()
+                    cursor.moveToPosition(cursor.count - 2)
                     assertEquals("progressionUndoJson", cursor.getString(cursor.getColumnIndexOrThrow("name")))
                     assertEquals("TEXT", cursor.getString(cursor.getColumnIndexOrThrow("type")))
                     assertEquals(0, cursor.getInt(cursor.getColumnIndexOrThrow("notnull")))

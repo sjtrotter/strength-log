@@ -1,5 +1,8 @@
 package cloud.trotter.log.strength.domain.cardio
 
+import cloud.trotter.log.strength.domain.model.ReadingSource
+
+
 import cloud.trotter.log.strength.domain.model.CardioActivity
 import cloud.trotter.log.strength.domain.model.CardioRole
 import cloud.trotter.log.strength.domain.model.CardioSetResult
@@ -118,4 +121,15 @@ class CardioPaceTest {
         assertEquals("16:40 /km", CardioPace.of(CardioActivity.ROAD_RUN,
             List(3) { CardioPace.Effort(1_000_000_000, 1_000_000_000) }, DistanceUnit.KM)?.text)
     }
+
+    @Test fun `estimated effort has no pace`() {
+        val row = CardioSetResult(CardioSetSpec(CardioRole.WORK, Measure.Time(1500)),
+            CardioSetStatus.FINISHED, 1500, 4020, DistanceSource.ESTIMATED, 4020, 1500, ReadingSource.ESTIMATED)
+        assertNull(CardioPace.ofWork(CardioActivity.TREADMILL_RUN, listOf(row), DistanceUnit.MI))
+        assertEquals("6:13 /km", CardioPace.ofWork(CardioActivity.TREADMILL_RUN,
+            listOf(row.copy(distanceSource = DistanceSource.MANUAL)), DistanceUnit.KM)?.text)
+        assertNull(CardioPace.ofWork(CardioActivity.TREADMILL_RUN,
+            listOf(row.copy(metres = null, distanceSource = null)), DistanceUnit.MI))
+    }
+
 }

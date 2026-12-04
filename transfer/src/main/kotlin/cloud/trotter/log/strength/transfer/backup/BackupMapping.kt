@@ -221,6 +221,7 @@ fun FullSnapshot.toDocument(): BackupDocument {
                 effort = it.effort,
                 increaseApplied = it.increaseApplied,
                 route = routesBySession[it.id]?.pointsJson,
+                console = it.consoleJson,
                 sets = cardioSetsBySession[it.id].orEmpty().sortedWith(compareBy({ it.position }, { it.id })).map { set ->
                     CardioSetResultBackup(
                         id = set.id, specJson = set.specJson, status = set.status,
@@ -448,6 +449,7 @@ fun BackupDocument.toSnapshot(): FullSnapshot {
                 note = if (schemaVersion >= 22) it.note else "",
                 effort = if (schemaVersion >= 27) it.effort else null,
                 increaseApplied = if (schemaVersion >= 27) it.increaseApplied else false,
+                consoleJson = if (schemaVersion >= 36) it.console else null,
             )
         },
         testResults = if (schemaVersion >= 35) testResults.map {

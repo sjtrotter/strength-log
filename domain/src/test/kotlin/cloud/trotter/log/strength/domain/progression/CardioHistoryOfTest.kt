@@ -1,5 +1,8 @@
 package cloud.trotter.log.strength.domain.progression
 
+import cloud.trotter.log.strength.domain.model.ReadingSource
+
+
 import cloud.trotter.log.strength.domain.model.CardioActivity
 import cloud.trotter.log.strength.domain.model.CardioFamily
 import cloud.trotter.log.strength.domain.model.CardioRole
@@ -137,6 +140,16 @@ class CardioHistoryOfTest {
         }
         val known = CardioHistory.known(CardioFamily.RUN, listOf(LoggedCardio(asOf - day, results)), asOf)
         assertEquals(mapOf(CardioFamily.RUN to RecentMaxima(null, 720)), known.longestBout)
+    }
+
+
+    @Test fun `estimated distance gives no pace`() {
+        val row = CardioSetResult(CardioSetSpec(CardioRole.WORK, Measure.Time(1500)),
+            CardioSetStatus.FINISHED, 1500, 4020, DistanceSource.ESTIMATED, 4020, 1500, ReadingSource.ESTIMATED)
+        kotlin.test.assertNull(CardioHistory.of(listOf(LoggedCardio(1000, listOf(row))), 1000).secondsPerMetre)
+        val typed = row.copy(distanceSource = DistanceSource.MANUAL, readingSource = ReadingSource.TYPED)
+        assertEquals(1500.0 / 4020, CardioHistory.of(listOf(LoggedCardio(999, listOf(typed)),
+            LoggedCardio(1000, listOf(row))), 1000).secondsPerMetre)
     }
 
 }

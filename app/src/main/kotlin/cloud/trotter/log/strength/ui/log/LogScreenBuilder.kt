@@ -83,6 +83,7 @@ object LogScreenBuilder {
             cardioSemantics = session.label,
             cardioDuration = duration,
             cardioSets = sets,
+            console = session.consoleJson?.let(cloud.trotter.log.strength.data.serialization.ConsoleReadoutJson::decode),
             note = session.note,
             activity = CardioActivity.entries.firstOrNull { it.name == session.activity },
             cardioSeconds = if (sets.isEmpty()) 0 else session.seconds,

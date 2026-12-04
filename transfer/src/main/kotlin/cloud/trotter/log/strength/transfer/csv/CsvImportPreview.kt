@@ -44,6 +44,7 @@ data class PreviewCardioSession(
     val stepsCompleted: Int,
     val activity: String? = null,
     val sets: List<CardioSetResult> = emptyList(),
+    val consoleJson: String? = null,
 )
 
 /** One CSV row, resolved as far as it can be without user input. [seconds] is a

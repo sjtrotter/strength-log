@@ -4,6 +4,10 @@ import cloud.trotter.log.strength.data.catalog.ExerciseCatalog
 import cloud.trotter.log.strength.domain.library.ExerciseLibrary
 import cloud.trotter.log.strength.domain.units.WeightUnit
 import cloud.trotter.log.strength.domain.cardio.CardioBlocks
+import cloud.trotter.log.strength.domain.model.ReadingSource
+import cloud.trotter.log.strength.domain.model.Measure
+import cloud.trotter.log.strength.domain.units.ClockText
+import cloud.trotter.log.strength.data.serialization.ConsoleReadoutJson
 import cloud.trotter.log.strength.domain.model.CardioActivity
 import cloud.trotter.log.strength.domain.model.CardioRole
 import cloud.trotter.log.strength.domain.model.CardioSetResult
@@ -270,6 +274,12 @@ object HistoryCsvReader {
             return value
         }
 
+        fun console(): String? = try {
+            optional(HistoryField.CONSOLE).takeIf { it.isNotBlank() }?.also { ConsoleReadoutJson.decode(it) }
+        } catch (error: IllegalArgumentException) {
+            throw CsvImportError.MalformedRow(line, error.message ?: "invalid console", error)
+        }
+
         fun hard(): Boolean = required(HistoryField.HARD).toBooleanStrictOrNull()
             ?: throw CsvImportError.MalformedRow(line, "unparsable cardio hard flag")
     }
@@ -287,6 +297,7 @@ object HistoryCsvReader {
             seconds = seconds,
             stepsCompleted = cells.integer(HistoryField.STEPS_COMPLETED, 0..Int.MAX_VALUE),
             activity = Csv.deneutralizeFormula(cells.optional(HistoryField.ACTIVITY)).ifBlank { null },
+            consoleJson = cells.console(),
         )
     }
 
@@ -294,6 +305,7 @@ object HistoryCsvReader {
         val line: Int,
         val key: List<String>,
         val duration: String,
+        val consoleJson: String?,
         val order: Int,
         val activity: CardioActivity,
         val completedAt: Long,
@@ -319,12 +331,23 @@ object HistoryCsvReader {
             },
             distanceSource = cells.optional(HistoryField.DISTANCE_SOURCE).takeIf { it.isNotBlank() }
                 ?.let(DistanceSource::valueOf),
+            metresAtEnd = cells.optional(HistoryField.DISTANCE_AT_GOAL).takeIf { it.isNotBlank() }?.let {
+                requireNotNull(it.toIntOrNull()).also { value -> require(value in 0..200_000) }
+            },
+            secondsAtEnd = cells.optional(HistoryField.TIME_AT_GOAL).takeIf { it.isNotBlank() }?.let {
+                val time = parseCardioMeasure(it) as? Measure.Time
+                requireNotNull(time).seconds.also { value -> require(value in 0..86_400) }
+            },
+            readingSource = cells.optional(HistoryField.READING_SOURCE).takeIf { it.isNotBlank() }?.let(ReadingSource::valueOf),
         )
         ParsedCardioSet(
             line = cells.line,
             key = listOf(cells.required(HistoryField.DATE), cells.required(HistoryField.WORKOUT_NAME),
                 cells.required(HistoryField.EXERCISE_NAME), cells.optional(HistoryField.PLAN)),
-            duration = cells.required(HistoryField.DURATION),
+            duration = cells.required(HistoryField.DURATION).also { duration ->
+                require(duration.isBlank() || ClockText.parse(duration)?.let { it in 0..86_400 } == true)
+            },
+            consoleJson = cells.console(),
             order = cells.integer(HistoryField.SET_ORDER, 1..Int.MAX_VALUE),
             activity = activity,
             completedAt = cells.completedAt(zone),
@@ -333,7 +356,7 @@ object HistoryCsvReader {
             result = result,
         )
     } catch (error: IllegalArgumentException) {
-        throw CsvImportError.MalformedRow(cells.line, error.message ?: "invalid cardio set")
+        throw CsvImportError.MalformedRow(cells.line, error.message ?: "invalid cardio set", error)
     }
 
     private class CardioSetGroup(private val first: ParsedCardioSet) {
@@ -344,8 +367,8 @@ object HistoryCsvReader {
             if (row.order != sets.size + 1 || row.key != first.key) {
                 throw CsvImportError.MalformedRow(row.line, "cardio set order or session cells changed")
             }
-            if (row.activity != first.activity || row.duration != first.duration) {
-                throw CsvImportError.MalformedRow(row.line, "cardio activity or duration changed inside session")
+            if (row.activity != first.activity || row.duration != first.duration || row.consoleJson != first.consoleJson) {
+                throw CsvImportError.MalformedRow(row.line, "cardio activity, duration or console changed inside session")
             }
             if (seconds.toLong() + row.result.elapsedSeconds > 86_400) {
                 throw CsvImportError.MalformedRow(row.line, "cardio session seconds out of range")
@@ -354,18 +377,27 @@ object HistoryCsvReader {
             seconds += row.result.elapsedSeconds
         }
 
-        fun session(): PreviewCardioSession = PreviewCardioSession(
-            dayId = first.dayId,
-            mode = CardioBlocks.legacyModeOf(first.activity).name,
-            hard = sets.any { it.spec.role == CardioRole.WORK && it.spec.hard },
-            label = first.label,
-            startedAt = cardioStartedAt(first.completedAt, seconds),
-            completedAt = first.completedAt,
-            seconds = seconds,
-            stepsCompleted = sets.count { it.status == CardioSetStatus.FINISHED },
-            activity = first.activity.name,
-            sets = sets.toList(),
-        )
+        fun session(): PreviewCardioSession {
+            first.consoleJson?.let { text ->
+                try { ConsoleReadoutJson.decode(text).validate(sets) } catch (error: IllegalArgumentException) {
+                    throw CsvImportError.MalformedRow(first.line, error.message ?: "invalid console", error)
+                }
+            }
+            val sessionSeconds = ClockText.parse(first.duration) ?: seconds
+            return PreviewCardioSession(
+                dayId = first.dayId,
+                mode = CardioBlocks.legacyModeOf(first.activity).name,
+                hard = sets.any { it.spec.role == CardioRole.WORK && it.spec.hard },
+                label = first.label,
+                startedAt = cardioStartedAt(first.completedAt, sessionSeconds),
+                completedAt = first.completedAt,
+                seconds = sessionSeconds,
+                stepsCompleted = sets.count { it.status == CardioSetStatus.FINISHED },
+                activity = first.activity.name,
+                sets = sets.toList(),
+                consoleJson = first.consoleJson,
+            )
+        }
     }
 
     // --- row parsing -------------------------------------------------------

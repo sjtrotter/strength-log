@@ -103,6 +103,7 @@ data class SessionListItem(
     val planName: String? = null,
     val planId: Long? = null,
     val liftNotes: List<SessionLiftNote> = emptyList(),
+    val console: cloud.trotter.log.strength.domain.model.ConsoleReadout? = null,
 )
 
 data class SessionLiftNote(val exerciseName: String, val note: String)

@@ -1,0 +1,78 @@
+package cloud.trotter.log.strength.domain.cardio
+
+import cloud.trotter.log.strength.domain.model.CardioActivity
+import kotlin.math.roundToInt
+
+/** Estimates are suggestions, never measurements or inputs to records and trends. */
+object MachineEstimate {
+    enum class Source { READING, RATE, HISTORY }
+    data class Estimate(val value: Int, val source: Source)
+    /** The caller supplies only same-activity steady sessions with typed totals, newest last. */
+    data class Past(val level: Double?, val seconds: Int, val value: Int)
+    data class Input(
+        val activity: CardioActivity,
+        val plannedSeconds: Int,
+        val seconds: Int?,
+        val steady: Boolean,
+        val speedMetresPerHour: Double?,
+        val splitSecondsPer500: Int?,
+        val stepRatePerMinute: Double?,
+        val level: Double?,
+        val atGoal: Int?,
+        val total: Int?,
+        val history: List<Past>,
+    )
+
+    fun atGoal(input: Input): Estimate? = estimate(input, atGoal = true)
+    fun total(input: Input): Estimate? = estimate(input, atGoal = false)
+
+    private fun estimate(input: Input, atGoal: Boolean): Estimate? {
+        if (input.plannedSeconds <= 0) return null
+        val seconds = if (atGoal) input.plannedSeconds else input.seconds ?: return null
+        if (seconds <= 0) return null
+        val rate = when (input.activity) {
+            CardioActivity.TREADMILL_RUN, CardioActivity.TREADMILL_WALK, CardioActivity.STATIONARY_BIKE ->
+                input.speedMetresPerHour?.div(3600)
+            CardioActivity.ROWER -> input.splitSecondsPer500?.let { 500.0 / it }
+            else -> null
+        }
+        // An interval's single reading cannot describe its changing rates.
+        if (!input.steady && rate == null) return null
+        val readingRate = if (input.steady) {
+            if (atGoal) input.total?.let { total -> input.seconds?.takeIf { it > 0 }?.let { total.toDouble() / it } }
+            else input.atGoal?.toDouble()?.div(input.plannedSeconds)
+        } else null
+        val (selectedRate, source) = when {
+            readingRate != null -> readingRate to Source.READING
+            rate != null -> rate to Source.RATE
+            input.steady -> (historyRate(input) ?: return null) to Source.HISTORY
+            else -> return null
+        }
+        if (!selectedRate.isFinite() || selectedRate <= 0) return null
+        val raw = selectedRate * seconds
+        if (!raw.isFinite() || raw > 200_005) return null
+        val rounded = (raw / 10).roundToInt() * 10
+        if (rounded !in 1..200_000) return null
+        val clamped = if (atGoal) input.total?.let { minOf(rounded, it) } ?: rounded
+            else input.atGoal?.let { maxOf(rounded, it) } ?: rounded
+        return clamped.takeIf { it in 1..200_000 }?.let { Estimate(it, source) }
+    }
+
+    private fun historyRate(input: Input): Double? {
+        val past = input.history.filter { it.seconds > 0 && it.seconds * 3L >= input.plannedSeconds && it.value > 0 }
+        fun mean(rows: List<Past>): Double? = rows.takeLast(3).takeIf { it.isNotEmpty() }
+            ?.map { it.value.toDouble() / it.seconds }?.average()
+        val level = input.level ?: return mean(past.filter { it.level == null }.ifEmpty { past })
+        if (!level.isFinite()) return null
+        mean(past.filter { it.level == level })?.let { return it }
+        val below = past.mapNotNull { it.level }.filter { it < level }.maxOrNull()
+        val above = past.mapNotNull { it.level }.filter { it > level }.minOrNull()
+        if (below != null && above != null) {
+            val low = mean(past.filter { it.level == below }) ?: return null
+            val high = mean(past.filter { it.level == above }) ?: return null
+            return low + (high - low) * (level - below) / (above - below)
+        }
+        val nearest = below ?: above ?: return null
+        return if (kotlin.math.abs(nearest - level) <= 1.0) mean(past.filter { it.level == nearest }) else null
+    }
+}

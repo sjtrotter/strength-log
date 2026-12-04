@@ -3212,7 +3212,7 @@ class DayViewModel @Inject constructor(
         val base = sourceCard?.let { source ->
             val loggedActivity = logged?.activity?.let { name -> CardioActivity.entries.firstOrNull { it.name == name } }
             val completed = activeRun == null && loggedSets.isNotEmpty()
-            source.copy(nextTime = nextTime, sprint = sprint, distanceUnit = distanceUnit.value, loggedSeconds = logged?.seconds, loggedSessionId = logged?.id, loggedSets = loggedSets,
+            source.copy(console = logged?.consoleJson?.let(cloud.trotter.log.strength.data.serialization.ConsoleReadoutJson::decode), nextTime = nextTime, sprint = sprint, distanceUnit = distanceUnit.value, loggedSeconds = logged?.seconds, loggedSessionId = logged?.id, loggedSets = loggedSets,
                 label = if (completed && loggedActivity != null) activityLabel(loggedActivity) else source.label,
                 loggedActivity = loggedActivity,
                 distanceRuns = distanceRuns().filter { it.dayId == state.viewDayId && it.planId == state.planId },

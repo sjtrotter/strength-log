@@ -13,6 +13,7 @@ import cloud.trotter.log.strength.data.db.MIGRATION_30_31
 import cloud.trotter.log.strength.data.db.MIGRATION_31_32
 import cloud.trotter.log.strength.data.db.MIGRATION_32_33
 import cloud.trotter.log.strength.data.db.MIGRATION_33_34
+import cloud.trotter.log.strength.data.db.MIGRATION_34_35
 import cloud.trotter.log.strength.data.db.StrengthDatabase
 import cloud.trotter.log.strength.data.db.entity.TestResultEntity
 import cloud.trotter.log.strength.data.serialization.TestEventJson
@@ -54,11 +55,11 @@ class Migration33To34Test {
             rulesJson = TestEventJson.encode(TestEvents.get("aft_hrp")))
         repeat(2) { reopen ->
             val db = Room.databaseBuilder(context, StrengthDatabase::class.java, name)
-                .addMigrations(MIGRATION_33_34).allowMainThreadQueries().build()
+                .addMigrations(MIGRATION_33_34, MIGRATION_34_35).allowMainThreadQueries().build()
             try {
                 val sql = db.openHelper.writableDatabase
                 before.forEach { (table, rows) ->
-                    val expected = if (table == "plan") rows.map { it + listOf<String?>(null) } else rows
+                    val expected = if (table == "plan") rows.map { it + listOf<String?>(null) } else if (table == "cardio_session") rows.map { it + listOf<String?>(null) } else rows
                     assertEquals(expected, V24Fixture.rows(sql, table), table)
                 }
                 assertEquals(sequence, V24Fixture.rows(sql, "sqlite_sequence").filterNot { it[0] == "test_result" })

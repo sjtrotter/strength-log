@@ -130,7 +130,7 @@ object HistoryCsvWriter {
                         "", // Workout Notes — not tracked
                         "", // RPE — not tracked
                         Csv.neutralizeFormula(session.planName.orEmpty()),
-                    ) + List(9) { "" } + set.rir?.toString().orEmpty() + sideCells(sides?.left) + sideCells(sides?.right),
+                    ) + List(9) { "" } + set.rir?.toString().orEmpty() + sideCells(sides?.left) + sideCells(sides?.right) + List(4) { "" },
                 )
             }
     }
@@ -170,6 +170,10 @@ object HistoryCsvWriter {
             if (set == null) Csv.neutralizeFormula(session.mode) else "",
             "",
             "", "", "", "", "", "",
+            set?.metresAtEnd?.toString().orEmpty(),
+            set?.secondsAtEnd?.let { formatCardioMeasure(cloud.trotter.log.strength.domain.model.Measure.Time(it)) }.orEmpty(),
+            set?.readingSource?.name.orEmpty(),
+            session.consoleJson.orEmpty(),
         )
         // Set rows only import with a known activity; anything else keeps its summary row.
         if (sets.isEmpty() || CardioActivity.entries.none { it.name == session.activity }) {

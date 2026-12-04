@@ -1,5 +1,9 @@
 package cloud.trotter.log.strength.ui.log.share
 
+import cloud.trotter.log.strength.domain.model.sessionMetres
+import cloud.trotter.log.strength.domain.model.estimatedDistance
+import cloud.trotter.log.strength.data.serialization.ConsoleReadoutJson
+
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
@@ -70,8 +74,8 @@ class ShareCardService @Inject constructor(
                 ?: entry.decodedCardioMode()?.let(CardioBlocks::activityOf)
             val name = activity?.let { context.getString(cardioActivityNameRes(it)) } ?: entry.label
             val performed = repo.cardioSetsFor(entry.id).filter { it.status != CardioSetStatus.SKIPPED }
-            val metres = performed.takeIf { it.isNotEmpty() && it.all { result -> result.metres != null } }
-                ?.sumOf { requireNotNull(it.metres) }
+            val metres = if (performed.any { it.estimatedDistance() }) null
+                else sessionMetres(performed, entry.consoleJson?.let(ConsoleReadoutJson::decode))
             ShareCardioBlock(name, entry.seconds, metres)
         }
         return ShareCardContentBuilder.build(session, sets, unit, zone, cardio, distanceUnit)

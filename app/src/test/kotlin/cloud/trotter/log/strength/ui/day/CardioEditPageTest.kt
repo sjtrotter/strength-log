@@ -1,5 +1,15 @@
 package cloud.trotter.log.strength.ui.day
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.onAllNodesWithText
+import cloud.trotter.log.strength.domain.model.CardioSetResult
+import cloud.trotter.log.strength.domain.model.CardioSetStatus
+import cloud.trotter.log.strength.domain.model.DistanceSource
+import cloud.trotter.log.strength.domain.model.ReadingSource
+import cloud.trotter.log.strength.ui.log.CardioEditGps
+import cloud.trotter.log.strength.ui.components.LocalDistanceUnit
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import cloud.trotter.log.strength.domain.progression.CardioMeasures
@@ -112,4 +122,27 @@ class CardioEditPageTest {
         rule.onNodeWithText("Intervals 5 × 2:00").performScrollTo().performClick()
         rule.runOnIdle { assertEquals(11, draft.value.sets.size) }
     }
+
+    @Test fun `estimated distance is marked and the mark clears on edit`() {
+        val now = 1800000000000L
+        val row = CardioSetResult(CardioSetSpec(CardioRole.WORK, Measure.Time(1500)), CardioSetStatus.FINISHED,
+            1620, 3650, DistanceSource.ESTIMATED, 3380, 1500, ReadingSource.ESTIMATED)
+        val draft = mutableStateOf(CardioEntryDraft(CardioActivity.TREADMILL_RUN, now - 2000000, 1620, "3650"))
+        val distanceEdited = mutableStateOf(false)
+        rule.setContent { CompositionLocalProvider(LocalDistanceUnit provides DistanceUnit.M) { AppTheme {
+            CardioEntrySheet(draft.value, "Edit cardio", { now }, { draft.value = it }, {}, {},
+                startEditable = false, gps = CardioEditGps(row, prescribed = true, distanceEdited = distanceEdited.value),
+                onDistanceEdited = { distanceEdited.value = true })
+        } } }
+        rule.onAllNodesWithText("Estimated").assertCountEquals(2)
+        rule.onNodeWithText("Distance (m)").performScrollTo()
+        rule.onNodeWithText("Distance (m)").performTextReplacement("4000")
+        rule.onAllNodesWithText("Estimated").assertCountEquals(1)
+        rule.onNodeWithText("Distance at 25:00").performScrollTo()
+        rule.onNodeWithText("Distance at 25:00").assertTextContains("3700")
+        rule.onNodeWithText("Distance (m)").performScrollTo()
+        rule.onNodeWithText("Distance (m)").performTextReplacement("3650")
+        rule.onAllNodesWithText("Estimated").assertCountEquals(1)
+    }
+
 }

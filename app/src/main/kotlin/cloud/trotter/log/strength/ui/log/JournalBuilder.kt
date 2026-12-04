@@ -1,5 +1,10 @@
 package cloud.trotter.log.strength.ui.log
 
+import cloud.trotter.log.strength.domain.model.sessionMetres
+import cloud.trotter.log.strength.domain.model.sessionDistanceEstimated
+import cloud.trotter.log.strength.domain.model.estimatedDistance
+import cloud.trotter.log.strength.data.serialization.ConsoleReadoutJson
+
 import cloud.trotter.log.strength.data.db.entity.TestResultEntity
 import cloud.trotter.log.strength.data.mapping.toDomain
 import cloud.trotter.log.strength.data.serialization.TestEventJson
@@ -206,8 +211,8 @@ object JournalBuilder {
     /**
      * The week runs from today's previous-or-same Monday to the next Monday in [zone], matching [volume].
      * A session's family comes from its decoded activity, falling back to its legacy mode; sessions with neither are left out.
-     * A session's distance sums recorded meters over results whose status is not SKIPPED.
-     * A session is missing distance with no results or any non-SKIPPED result without meters.
+     * Complete set distances or the console total supply one distance; estimates never count.
+     * Without either total, keep counting older rows' partial measured distances and mark the session missing.
      * One row per family with a session this week, in CardioFamily order, sums distance and counts missing sessions.
      */
     fun weeklyDistance(
@@ -226,8 +231,13 @@ object JournalBuilder {
             val family = CardioFamily.of(activity)
             val results = sets[session.id].orEmpty()
             val performed = results.filter { it.status != CardioSetStatus.SKIPPED }
-            val metres = performed.sumOf { it.metres?.toLong() ?: 0L }
-            val missing = results.isEmpty() || performed.any { it.metres == null }
+            val console = session.consoleJson?.let(ConsoleReadoutJson::decode)
+            val distance = sessionMetres(results, console)
+            val estimated = sessionDistanceEstimated(results, console)
+            val metres = if (estimated) 0L else distance?.toLong()
+                ?: performed.filterNot { it.estimatedDistance() }.sumOf { it.metres?.toLong() ?: 0L }
+            val missing = estimated || (distance == null && (results.isEmpty() ||
+                performed.any { it.metres == null || it.estimatedDistance() }))
             val total = totals[family] ?: WeeklyDistance(family, 0, 0)
             totals[family] = total.copy(
                 metres = total.metres + metres,

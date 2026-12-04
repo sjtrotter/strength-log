@@ -78,6 +78,7 @@ internal fun CardioEntrySheet(
     onConsoleNumbers: (ConsoleNumbersDraft) -> Unit = {},
     consoleSteps: ConsoleStepsDraft? = null,
     onConsoleSteps: (ConsoleStepsDraft) -> Unit = {},
+    allowsActivity: (CardioActivity) -> Boolean = { true },
 ) {
     val consoleUnit = distanceUnitFor(draft.activity)
     var localConsoleNumbers by rememberSaveable(draft.activity) {
@@ -87,6 +88,10 @@ internal fun CardioEntrySheet(
     var localSteps by rememberSaveable(draft.activity) { mutableStateOf(ConsoleStepsDraft()) }
     val steps = consoleSteps ?: localSteps
     val stairs = draft.activity == CardioActivity.STAIR_CLIMBER
+    val activityAllowed: (CardioActivity) -> Boolean = { choice ->
+        allowsActivity(choice) && (choice != CardioActivity.STAIR_CLIMBER ||
+            (draft.metresText.isBlank() && gps?.row?.allows(choice) != false))
+    }
     val currentSaving by rememberUpdatedState(saving)
     var dateOpen by rememberSaveable { mutableStateOf(false) }
     var timeOpen by rememberSaveable { mutableStateOf(false) }
@@ -136,14 +141,13 @@ internal fun CardioEntrySheet(
             if (saveFailed) Text(stringResource(if (collision) R.string.cardio_entry_collision else R.string.cardio_entry_save_failed),
                 color = MaterialTheme.colorScheme.error)
             if (onEffort != null) CardioEffortRow(effort, { if (!saving) onEffort(it) }, "past-cardio-effort", console = draft.activity.isMachine)
-            SheetCommitButton(stringResource(R.string.plans_save), onSave, enabled = !saving && draft.valid(nowMillis(), completedAt) && readingValid && (!stairs || steps.valid) &&
+            SheetCommitButton(stringResource(R.string.plans_save), onSave, enabled = !saving && activityAllowed(draft.activity) && draft.valid(nowMillis(), completedAt) && readingValid && (!stairs || steps.valid) &&
                     (!draft.activity.isMachine || ((onEffort == null || effort != null) && numberFields.readout(draft.activity) != null)),
                 cancelLabel = if (saving) null else stringResource(R.string.day_cancel_button), onCancel = onDismiss)
         },
         body = {
             CardioActivityField(draft.activity, { onChange(draft.copy(activity = it)) }, enabled = !saving,
-                allows = { choice -> choice != CardioActivity.STAIR_CLIMBER ||
-                    (draft.metresText.isBlank() && gps?.row?.allows(choice) != false) })
+                allows = activityAllowed)
             if (startEditable) {
                 OutlinedTextField(
                     value = start.format(DateTimeFormatter.ofPattern("EEEE, MMM d", Locale.US)),

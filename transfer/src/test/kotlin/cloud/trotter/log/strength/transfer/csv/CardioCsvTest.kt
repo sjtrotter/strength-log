@@ -630,4 +630,17 @@ class CardioCsvTest {
         }
     }
 
+    @Test fun `blank role summary rejects stair console distance as a malformed row`() {
+        val source = cardio("Stairs").copy(activity = "STAIR_CLIMBER", mode = "LOW_IMPACT",
+            consoleJson = ConsoleReadoutJson.encode(ConsoleReadout(steps = 1200)))
+        val csv = HistoryCsvWriter.export(emptyList(), emptyList(), WeightUnit.LB, ZoneOffset.UTC, listOf(source))
+        assertEquals("", cell(Csv.parse(csv)[1], "Role"))
+        assertEquals(source.consoleJson, preview(csv).cardioSessions.single().consoleJson)
+        val error = assertFailsWith<CsvImportError.MalformedRow> {
+            preview(changeCell(csv, 1, "Console", """{"v":1,"totalMetres":1000}"""))
+        }
+        assertEquals(2, error.line)
+        assertTrue(error.detail.contains("incompatible activity and console"))
+    }
+
 }

@@ -293,6 +293,8 @@ fun LogScreen(
                 onSave = actions.onSaveCardioEdit,
                 onDismiss = actions.onDismissCardioEdit,
                 saving = state.cardioEditSaving,
+                saveFailed = state.cardioEditSaveFailed,
+                allowsActivity = { it in state.cardioEditAllowedActivities },
                 startEditable = false,
                 completedAt = state.cardioEditCompletedAt ?: draft.completedAt,
                 gps = cardioEditGps, reading = cardioEditReading, onReadingChange = actions.onCardioEditReadingChange,

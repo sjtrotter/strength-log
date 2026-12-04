@@ -52,7 +52,8 @@ class PlanGoalJsonTest {
         val timed = PlanGoalJson.encode(PlanGoal.Timed(CardioActivity.ROAD_RUN, 3219, 960))
         val shuttle = PlanGoalJson.encode(PlanGoal.Shuttle("PACER", 52))
         val invalid = listOf("junk", "{}", timed.replace("timed", "unknown"), timed.replace("3219", "0"),
-            timed.replace("ROAD_RUN", "UNKNOWN"), timed.replace("960", "0"),
+            timed.replace("ROAD_RUN", "UNKNOWN"), timed.replace("ROAD_RUN", "STAIR_CLIMBER"),
+            timed.replace("ROAD_RUN", "STAIR_CLIMBER").replace(",\"underSeconds\":960", ""), timed.replace("960", "0"),
             shuttle.replace("PACER", "x".repeat(31)), shuttle.replace("52", "1000"),
             """{"type":"shuttle","protocol":"PACER","targetShuttles":52,"attempts":[{"completedAt":1,"shuttles":1000}]}""")
         assertNull(PlanGoalJson.decode(null))

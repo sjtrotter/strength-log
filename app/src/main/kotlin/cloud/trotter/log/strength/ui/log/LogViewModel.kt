@@ -54,6 +54,7 @@ import cloud.trotter.log.strength.ui.day.CardioEntryDraft
 import cloud.trotter.log.strength.ui.log.share.ShareCardService
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -174,6 +175,7 @@ class LogViewModel @Inject constructor(
             sessions.firstOrNull { it.id == id }?.consoleJson?.let(ConsoleReadoutJson::decode)?.planned == true, distanceEdited = distanceEdited) }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
     private val cardioEditSaving = MutableStateFlow(false)
+    private val cardioEditSaveFailed = MutableStateFlow(false)
     private val editMutex = Mutex()
     private val bodyweightDismissed: StateFlow<Boolean> = savedState.getStateFlow(KEY_BW_DISMISSED, false)
     private val healthData = MutableStateFlow(HealthData())
@@ -230,10 +232,14 @@ class LogViewModel @Inject constructor(
         items
     }
 
-    private val cardioEditor = combine(cardioEditId, cardioEditDraft, repo.cardioSessionsFlow) { id, draft, sessions ->
+    private val cardioEditor = combine(cardioEditId, cardioEditDraft, repo.cardioSessionsFlow, repo.cardioSetResultsFlow) { id, draft, sessions, sets ->
         val session = sessions.firstOrNull { it.id == id }
         val entry = if (session != null) draft?.copy(startedAt = session.startedAt) else null
-        entry to if (entry?.measuresEditable == false) session?.completedAt else entry?.completedAt
+        val console = session?.consoleJson?.let(ConsoleReadoutJson::decode)
+        val allowed = CardioActivity.entries.filter { activity ->
+            sets[id].orEmpty().all { it.allows(activity) } && console?.allows(activity) != false
+        }.toSet()
+        Triple(entry, if (entry?.measuresEditable == false) session?.completedAt else entry?.completedAt, allowed)
     }
 
     private val mainLifts = combine(
@@ -314,8 +320,9 @@ class LogViewModel @Inject constructor(
             hasProgram = program.first,
             nextDayId = program.second,
         )
-    }.combine(combine(cardioEditor, cardioEditSaving, ::Pair)) { state, (editor, saving) ->
-        state.copy(cardioEdit = editor.first, cardioEditCompletedAt = editor.second, cardioEditSaving = saving)
+    }.combine(combine(cardioEditor, cardioEditSaving, cardioEditSaveFailed, ::Triple)) { state, (editor, saving, failed) ->
+        state.copy(cardioEdit = editor.first, cardioEditCompletedAt = editor.second, cardioEditSaving = saving,
+            cardioEditAllowedActivities = editor.third, cardioEditSaveFailed = failed)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), LogUiState())
 
     init {
@@ -383,6 +390,7 @@ class LogViewModel @Inject constructor(
             val session = repo.cardioSession(cardioId) ?: return@launch
             val results = repo.cardioSetsFor(cardioId)
             if (cardioEditSaving.value) return@launch
+            cardioEditSaveFailed.value = false
             savedState[KEY_CARDIO_EDIT_DRAFT] = CardioEntryDraft(
                 activity = CardioActivity.entries.firstOrNull { it.name == session.activity } ?: CardioActivity.ROAD_RUN,
                 startedAt = session.startedAt,
@@ -416,8 +424,11 @@ class LogViewModel @Inject constructor(
     fun changeCardioEdit(draft: CardioEntryDraft) {
         if (cardioEditSaving.value) return
         val current = cardioEditDraft.value ?: return
-        if (current.activity != draft.activity) savedState[KEY_CARDIO_EDIT_STEPS] = ConsoleStepsDraft()
-        if (current.activity != draft.activity) savedState[KEY_CARDIO_EDIT_NUMBERS] = ConsoleNumbersDraft.create(draft.activity, distanceUnit.value)
+        if (current.activity != draft.activity) {
+            savedState[KEY_CARDIO_EDIT_STEPS] = ConsoleStepsDraft()
+            savedState[KEY_CARDIO_EDIT_NUMBERS] = ConsoleNumbersDraft.create(draft.activity, distanceUnit.value)
+            if (draft.activity == CardioActivity.STAIR_CLIMBER) savedState[KEY_CARDIO_EDIT_READING] = null
+        }
         savedState[KEY_CARDIO_EDIT_DRAFT] = draft.copy(startedAt = current.startedAt, measuresEditable = current.measuresEditable)
     }
 
@@ -453,16 +464,20 @@ class LogViewModel @Inject constructor(
         if (cardioEditSaving.value) return
         val id = cardioEditId.value ?: return
         val draft = cardioEditDraft.value ?: return
+        cardioEditSaveFailed.value = false
         cardioEditSaving.value = true
         viewModelScope.launch {
             try {
                 val now = civilTimeSource.civilTime.first().instant.toEpochMilli()
-                val session = repo.cardioSession(id) ?: return@launch
+                val session = requireNotNull(repo.cardioSession(id))
                 val entry = draft.copy(startedAt = session.startedAt)
                 val completedAt = if (entry.measuresEditable) entry.completedAt else session.completedAt
-                if (!entry.valid(now, completedAt)) return@launch
+                require(entry.valid(now, completedAt))
                 val rows = repo.cardioSetsFor(id)
-                if (rows.any { !it.allows(draft.activity) } || session.consoleJson?.let { !ConsoleReadoutJson.decode(it).allows(draft.activity) } == true) return@launch
+                require(rows.all { it.allows(draft.activity) } &&
+                    session.consoleJson?.let { ConsoleReadoutJson.decode(it).allows(draft.activity) } != false) {
+                    "incompatible activity and cardio session"
+                }
                 val row = rows.singleOrNull()
                 val prescribed = session.consoleJson?.let(ConsoleReadoutJson::decode)?.planned == true
                 val readingApplies = entry.measuresEditable && row?.let {
@@ -475,14 +490,15 @@ class LogViewModel @Inject constructor(
                 }
                 val value = if (row == null || input == null || input.text.isBlank() || (!row.estimatedReading() && input.text == CardioEditGps(row).readingText(input.unit))) null
                     else CardioReadingEntry.value(row.spec.end, input.text, input.unit)
-                if (input != null && input.text.isNotBlank() && row != null && (row.estimatedReading() || input.text != CardioEditGps(row).readingText(input.unit)) && value == null) return@launch
-                if (row != null && entry.measuresEditable && CardioEdit.apply(row, entry.seconds, entry.metres, value, prescribed = prescribed,
-                    distanceEdited = cardioEditDistanceTyped.value) == null) return@launch
+                require(input == null || input.text.isBlank() || row == null ||
+                    (!row.estimatedReading() && input.text == CardioEditGps(row).readingText(input.unit)) || value != null)
+                require(row == null || !entry.measuresEditable || CardioEdit.apply(row, entry.seconds, entry.metres, value, prescribed = prescribed,
+                    distanceEdited = cardioEditDistanceTyped.value) != null)
                 val steps = cardioEditSteps.value ?: ConsoleStepsDraft.from(session.consoleJson?.let(ConsoleReadoutJson::decode))
-                if (draft.activity == CardioActivity.STAIR_CLIMBER && !steps.valid) return@launch
-                val console = if (draft.activity.isMachine) (cardioEditNumbers.value ?: ConsoleNumbersDraft.create(draft.activity, distanceUnit.value,
-                    session.consoleJson?.let(ConsoleReadoutJson::decode))).readout(draft.activity)
-                    ?.let { if (draft.activity == CardioActivity.STAIR_CLIMBER) steps.apply(it) else it } ?: return@launch else null
+                require(draft.activity != CardioActivity.STAIR_CLIMBER || steps.valid)
+                val console = if (draft.activity.isMachine) requireNotNull((cardioEditNumbers.value ?: ConsoleNumbersDraft.create(draft.activity, distanceUnit.value,
+                    session.consoleJson?.let(ConsoleReadoutJson::decode))).readout(draft.activity))
+                    .let { if (draft.activity == CardioActivity.STAIR_CLIMBER) steps.apply(it) else it } else null
                 repo.updateCardioSession(
                     id, draft.activity,
                     draft.seconds.takeIf { draft.measuresEditable },
@@ -491,6 +507,11 @@ class LogViewModel @Inject constructor(
                 )
                 dismissCardioEdit(id, draft)
                 viewModelScope.launch { sessionPublisher.replaceCardio(id) }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                diag.error("history.cardio_edit", error)
+                cardioEditSaveFailed.value = true
             } finally {
                 cardioEditSaving.value = false
             }

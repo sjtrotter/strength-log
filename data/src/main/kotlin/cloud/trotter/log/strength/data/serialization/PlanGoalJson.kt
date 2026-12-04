@@ -49,6 +49,7 @@ object PlanGoalJson {
         return when (dto.type) {
             "timed" -> {
                 val activity = CardioActivity.valueOf(requireNotNull(dto.activity))
+                require(activity != CardioActivity.STAIR_CLIMBER) { "stair climber has no distance goals" }
                 val metres = requireNotNull(dto.metres).also { require(it in 1..200_000) }
                 PlanGoal.Timed(activity, metres, dto.underSeconds, dto.byEpochDay)
             }

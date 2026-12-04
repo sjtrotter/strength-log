@@ -294,6 +294,17 @@ object HistoryCsvReader {
     private fun parseCardioSummary(cells: CardioCells, zone: ZoneId): PreviewCardioSession {
         val completedAt = cells.completedAt(zone)
         val seconds = cells.integer(HistoryField.SECONDS, 0..86_400)
+        val activity = Csv.deneutralizeFormula(cells.optional(HistoryField.ACTIVITY)).ifBlank { null }
+        val console = cells.console()
+        try {
+            if (activity != null && console != null) {
+                CardioActivity.entries.firstOrNull { it.name == activity }?.let { known ->
+                    require(ConsoleReadoutJson.decode(console).allows(known)) { "incompatible activity and console" }
+                }
+            }
+        } catch (error: IllegalArgumentException) {
+            throw CsvImportError.MalformedRow(cells.line, error.message ?: "invalid console", error)
+        }
         return PreviewCardioSession(
             dayId = cells.dayId(),
             mode = Csv.deneutralizeFormula(cells.required(HistoryField.CARDIO_MODE)).trim().ifBlank { "OUTDOOR_RUN" },
@@ -303,8 +314,8 @@ object HistoryCsvReader {
             completedAt = completedAt,
             seconds = seconds,
             stepsCompleted = cells.integer(HistoryField.STEPS_COMPLETED, 0..Int.MAX_VALUE),
-            activity = Csv.deneutralizeFormula(cells.optional(HistoryField.ACTIVITY)).ifBlank { null },
-            consoleJson = cells.console(),
+            activity = activity,
+            consoleJson = console,
         )
     }
 

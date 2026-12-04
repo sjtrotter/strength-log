@@ -36,6 +36,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -43,7 +44,9 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -182,4 +185,97 @@ class LogViewModelCardioGpsTest {
         assertEquals(DistanceSource.GPS, row.distanceSource)
         assertNull(row.metresAtEnd)
     }
+
+    private suspend fun seedMachine(
+        rows: List<CardioSetResult>,
+        console: ConsoleReadout = ConsoleReadout(planned = true),
+        activity: CardioActivity = CardioActivity.ROWER,
+    ): Long = repo.logCardioSession(CardioSessionEntity(mode = "LOW_IMPACT", hard = false,
+        label = "Machine", startedAt = now - 2_000_000, completedAt = now - 100_000,
+        seconds = rows.sumOf { it.elapsedSeconds }, stepsCompleted = rows.size,
+        activity = activity.name, consoleJson = ConsoleReadoutJson.encode(console)), rows)
+
+    @Test fun `multi set History checks every set and console and reports a failed save without losing the note`() = runTest(dispatcher) {
+        val timed = CardioSetResult(CardioSetSpec(CardioRole.WORK, Measure.Time(300)), CardioSetStatus.FINISHED, 300)
+        val incompatible = listOf(
+            List(3) { timed } + timed.copy(spec = timed.spec.copy(end = Measure.Distance(500))) to ConsoleReadout(planned = true),
+            List(3) { timed } + timed.copy(metres = 500, distanceSource = DistanceSource.MANUAL) to ConsoleReadout(planned = true),
+            List(3) { timed } + timed.copy(metresAtEnd = 500, readingSource = ReadingSource.TYPED) to ConsoleReadout(planned = true),
+            List(4) { timed } to ConsoleReadout(planned = true, totalMetres = 1000),
+        )
+        for ((rows, console) in incompatible) {
+            val id = seedMachine(rows, console)
+            val stored = repo.history.cardioSetsFor(id)
+            val handle = SavedStateHandle()
+            val vm = vm(handle)
+            val collection = backgroundScope.launch(dispatcher) { vm.uiState.collect {} }
+            vm.editCardio(id)
+            runCurrent()
+            assertFalse(vm.uiState.value.cardioEdit!!.measuresEditable)
+            assertFalse(CardioActivity.STAIR_CLIMBER in vm.uiState.value.cardioEditAllowedActivities)
+            val draft = requireNotNull(handle.get<CardioEntryDraft>("log_cardio_edit_draft"))
+            vm.changeCardioEdit(draft.copy(activity = CardioActivity.STAIR_CLIMBER, note = "Keep my note"))
+            vm.saveCardioEdit()
+            runCurrent()
+            assertTrue(vm.uiState.value.cardioEditSaveFailed)
+            assertFalse(vm.uiState.value.cardioEditSaving)
+            assertEquals("Keep my note", handle.get<CardioEntryDraft>("log_cardio_edit_draft")?.note)
+            assertEquals(CardioActivity.ROWER.name, repo.history.cardioSession(id)?.activity)
+            assertEquals(stored, repo.history.cardioSetsFor(id))
+
+            vm.changeCardioEdit(draft.copy(note = "Keep my note"))
+            vm.saveCardioEdit()
+            runCurrent()
+            assertFalse(vm.uiState.value.cardioEditSaveFailed)
+            assertNull(handle.get<CardioEntryDraft>("log_cardio_edit_draft"))
+            assertEquals("Keep my note", repo.history.cardioSession(id)?.note)
+            assertEquals(stored, repo.history.cardioSetsFor(id))
+            collection.cancel()
+        }
+    }
+
+    @Test fun `switching compatible timed sets to stairs clears a typed reading and saves`() = runTest(dispatcher) {
+        val row = CardioSetResult(CardioSetSpec(CardioRole.WORK, Measure.Time(300)), CardioSetStatus.FINISHED, 300)
+        val id = seedMachine(List(4) { row })
+        val handle = SavedStateHandle()
+        val vm = vm(handle)
+        val collection = backgroundScope.launch(dispatcher) { vm.uiState.collect {} }
+        vm.editCardio(id)
+        runCurrent()
+        assertTrue(CardioActivity.STAIR_CLIMBER in vm.uiState.value.cardioEditAllowedActivities)
+        vm.changeCardioEditReading("12")
+        assertEquals("12", vm.cardioEditReading.value?.text)
+        vm.changeCardioEdit(requireNotNull(handle.get<CardioEntryDraft>("log_cardio_edit_draft"))
+            .copy(activity = CardioActivity.STAIR_CLIMBER, note = "Stairs"))
+        assertNull(vm.cardioEditReading.value)
+        vm.saveCardioEdit()
+        runCurrent()
+        assertNull(handle.get<CardioEntryDraft>("log_cardio_edit_draft"))
+        assertEquals(CardioActivity.STAIR_CLIMBER.name, repo.history.cardioSession(id)?.activity)
+        assertEquals("Stairs", repo.history.cardioSession(id)?.note)
+        collection.cancel()
+    }
+
+    @Test fun `History removes stair steps and their estimate when switching to another machine or outdoors`() = runTest(dispatcher) {
+        val row = CardioSetResult(CardioSetSpec(CardioRole.WORK, Measure.Time(300)), CardioSetStatus.FINISHED, 300)
+        for (activity in listOf(CardioActivity.ROWER, CardioActivity.ROAD_RUN)) {
+            val id = seedMachine(listOf(row), ConsoleReadout(planned = true, steps = 1200, stepsEstimated = true),
+                CardioActivity.STAIR_CLIMBER)
+            val handle = SavedStateHandle()
+            val vm = vm(handle)
+            vm.editCardio(id)
+            runCurrent()
+            vm.changeCardioEdit(requireNotNull(handle.get<CardioEntryDraft>("log_cardio_edit_draft")).copy(activity = activity))
+            vm.saveCardioEdit()
+            runCurrent()
+            assertNull(handle.get<CardioEntryDraft>("log_cardio_edit_draft"))
+            val session = requireNotNull(repo.history.cardioSession(id))
+            assertEquals(activity.name, session.activity)
+            val console = ConsoleReadoutJson.decode(requireNotNull(session.consoleJson))
+            assertNull(console.steps)
+            assertFalse(console.stepsEstimated)
+            assertTrue(console.planned)
+        }
+    }
+
 }

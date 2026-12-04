@@ -228,12 +228,14 @@ class HistoryRepository(
                     ))
                 }
             }
-            val previousConsole = session.consoleJson?.let(ConsoleReadoutJson::decode)
+            val previousConsole = session.consoleJson?.let(ConsoleReadoutJson::decode)?.let {
+                if (activity == CardioActivity.STAIR_CLIMBER) it else it.copy(steps = null, stepsEstimated = false)
+            }
             val updatedConsole = console?.copy(planned = previousConsole?.planned == true, totalMetres = previousConsole?.totalMetres,
                 steps = if (activity == CardioActivity.STAIR_CLIMBER) console.steps else previousConsole?.steps,
                 stepsEstimated = if (activity == CardioActivity.STAIR_CLIMBER) console.stepsEstimated else previousConsole?.stepsEstimated == true)
             cardioSessionDao.update(session.copy(
-                consoleJson = if (activity.isMachine) updatedConsole?.let(ConsoleReadoutJson::encode) ?: session.consoleJson
+                consoleJson = if (activity.isMachine) (updatedConsole ?: previousConsole)?.let(ConsoleReadoutJson::encode)
                     else previousConsole?.copy(numbers = emptyMap(), custom = emptyList())?.let(ConsoleReadoutJson::encode),
                 activity = activity.name,
                 mode = summary.mode.name,

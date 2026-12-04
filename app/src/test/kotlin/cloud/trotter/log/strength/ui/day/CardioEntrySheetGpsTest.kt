@@ -10,8 +10,10 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import cloud.trotter.log.strength.domain.model.allows
 import cloud.trotter.log.strength.domain.model.CardioActivity
 import cloud.trotter.log.strength.domain.model.CardioRole
 import cloud.trotter.log.strength.domain.model.CardioSetResult
@@ -77,4 +79,24 @@ class CardioEntrySheetGpsTest {
         rule.onNodeWithText("No more than your total distance").assertDoesNotExist()
         rule.onNodeWithText("Save").assertIsEnabled()
     }
+
+    @Test fun `multi set distance session disables stairs with a reason and blocks an incompatible restored choice`() {
+        val timed = CardioSetResult(CardioSetSpec(CardioRole.WORK, Measure.Time(300)), CardioSetStatus.FINISHED, 300)
+        val rows = List(3) { timed } + timed.copy(spec = timed.spec.copy(end = Measure.Distance(500)))
+        draft = CardioEntryDraft(CardioActivity.ROWER, now - 2_000_000, 1200, measuresEditable = false)
+        rule.setContent { AppTheme {
+            CardioEntrySheet(draft, "Edit cardio", { now }, { draft = it }, {}, {}, startEditable = false,
+                allowsActivity = { activity -> rows.all { it.allows(activity) } })
+        } }
+        rule.onNodeWithText("Save").assertIsEnabled()
+        rule.onNodeWithText("Rower").performClick()
+        rule.onNodeWithText("Stair climber").performScrollTo().assertIsNotEnabled()
+        rule.onNodeWithText("Stair climber takes timed sets").assertExists()
+        rule.onNodeWithText("Stair climber").performClick()
+        rule.runOnIdle { assertEquals(CardioActivity.ROWER, draft.activity) }
+        rule.onNodeWithText("Outdoor ride").performScrollTo().performClick()
+        rule.runOnIdle { draft = draft.copy(activity = CardioActivity.STAIR_CLIMBER) }
+        rule.onNodeWithText("Save").assertIsNotEnabled()
+    }
+
 }

@@ -106,7 +106,7 @@ class BackupCodecTest {
         cardioSessions = cardioSessions,
     )
 
-    @Test fun `case 59 a v35 era derived test result round trips at v36`() {
+    @Test fun `case 59 a v35 era derived test result round trips at the current schema`() {
         val event = TestEvents.get("pullup:REPS_CONTINUOUS")
         val result = TestResultBackup(71, 1000, planId = 1, dayId = "A", runId = "run", programExerciseId = 7,
             setIndex = 0, exerciseId = "pullup", eventId = event.id, eventVersion = 1,
@@ -114,7 +114,7 @@ class BackupCodecTest {
         val source = BackupDocument(settings = SettingsBackup(200, 40, weightUnit = "LB", wizardComplete = true),
             plans = listOf(PlanBackup(1, "Test", "AUTHORED", 1000)), testResults = listOf(result))
         val decoded = codec.decode(codec.encode(source))
-        assertEquals(36, decoded.schemaVersion)
+        assertEquals(CURRENT_SCHEMA_VERSION, decoded.schemaVersion)
         assertEquals(listOf(result), decoded.testResults)
         assertEquals(event.id, decoded.toSnapshot().testResults.single().eventId)
         assertEquals(14, decoded.toSnapshot().testResults.single().count)

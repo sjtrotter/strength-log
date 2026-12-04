@@ -1,5 +1,6 @@
 package cloud.trotter.log.strength.domain.progression
 
+import cloud.trotter.log.strength.domain.model.estimatedDistance
 import cloud.trotter.log.strength.domain.model.CardioFamily
 import cloud.trotter.log.strength.domain.model.CardioRole
 import cloud.trotter.log.strength.domain.model.CardioSetResult
@@ -107,6 +108,7 @@ data class CardioHistory(
         fun of(sessions: List<LoggedCardio>, asOfMillis: Long): CardioHistory = CardioHistory(
             longest = RunCap.maxima(sessions.filter { asOfMillis - it.completedAt in 0 until WINDOW_MILLIS }.map { it.results }),
             secondsPerMetre = sessions.asReversed().firstNotNullOfOrNull { session ->
+                if (session.results.any { it.estimatedDistance() }) return@firstNotNullOfOrNull null
                 val maxima = RunCap.maxima(listOf(session.results)) ?: return@firstNotNullOfOrNull null
                 val metres = maxima.metres ?: return@firstNotNullOfOrNull null
                 val seconds = session.results.filter { it.spec.role == CardioRole.WORK || it.spec.role == CardioRole.RECOVERY }

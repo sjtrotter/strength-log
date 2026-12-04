@@ -5,6 +5,7 @@ import android.Manifest
 import cloud.trotter.log.strength.di.RunDispatcher
 import cloud.trotter.log.strength.domain.cardio.DistanceTrack
 import cloud.trotter.log.strength.domain.cardio.SetMeter
+import cloud.trotter.log.strength.domain.model.isMachine
 import cloud.trotter.log.strength.domain.model.CardioActivity
 import cloud.trotter.log.strength.domain.model.RoutePoint
 import cloud.trotter.log.strength.ui.day.CardioClock
@@ -82,11 +83,7 @@ interface GpsDistance {
     }
 }
 
-internal val CardioActivity.usesGps: Boolean get() = when (this) {
-    CardioActivity.ROAD_RUN, CardioActivity.TRAIL_RUN, CardioActivity.TRACK_RUN,
-    CardioActivity.OUTDOOR_WALK, CardioActivity.OUTDOOR_RIDE -> true
-    else -> false
-}
+internal val CardioActivity.usesGps: Boolean get() = !isMachine
 
 interface TrackingForeground {
     fun start(): Boolean

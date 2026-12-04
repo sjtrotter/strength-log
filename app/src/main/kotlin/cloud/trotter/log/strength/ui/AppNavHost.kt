@@ -951,6 +951,7 @@ private fun LogRoute(
             onEditCardio = viewModel::editCardio,
             onCardioEditChange = viewModel::changeCardioEdit,
             onCardioEditReadingChange = viewModel::changeCardioEditReading,
+            onCardioEditDistanceTyped = viewModel::markCardioEditDistanceTyped,
             onSaveCardioEdit = viewModel::saveCardioEdit,
             onDismissCardioEdit = viewModel::dismissCardioEdit,
             onSetSessionNote = viewModel::setSessionNote,

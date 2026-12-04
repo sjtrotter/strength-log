@@ -144,6 +144,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.TextUnit
 import cloud.trotter.log.strength.ui.theme.Done
 import cloud.trotter.log.strength.ui.theme.accentEmphasis
+import cloud.trotter.log.strength.domain.model.CardioActivity
 
 /** M3's fast-effects duration; `MaterialTheme.motionScheme` is internal in this BOM. */
 private const val FAST_EFFECTS_MILLIS = 150
@@ -582,7 +583,7 @@ private fun WorkoutCardio(state: DayUiState, actions: DayActions) {
                 Text(stringResource(R.string.set_edit_done), style = MaterialTheme.typography.titleMedium)
             }
             CardioSummary(run?.resultSets ?: cardio.loggedSets, run?.results?.sumOf { it.seconds } ?: cardio.loggedSeconds ?: 0,
-                if (run != null) run.block.activity else cardio.loggedActivity)
+                if (run != null) run.block.activity else cardio.loggedActivity, console = cardio.console)
         } else if (spec != null) {
             Text(position.orEmpty(), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             val sprintRep = cardio.sprintRep
@@ -731,7 +732,7 @@ private fun WorkoutSprintLine(text: String) {
 }
 
 @Composable
-private fun WorkoutGps(gps: CardioGpsState, setting: DistanceUnit, activity: cloud.trotter.log.strength.domain.model.CardioActivity, running: Boolean) {
+private fun WorkoutGps(gps: CardioGpsState, setting: DistanceUnit, activity: CardioActivity, running: Boolean) {
     val context = LocalContext.current
     val label = stringResource(when (gps.shown) {
         GpsShown.READY -> R.string.gps_ready

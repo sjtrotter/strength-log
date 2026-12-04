@@ -22,9 +22,18 @@ data class CsvImportPreview(
     val sessions: List<PreviewSession>,
     val unmatchedNames: List<UnmatchedExerciseName>,
     val cardioSessions: List<PreviewCardioSession> = emptyList(),
+    val cardioColumns: CardioImportColumns = CardioImportColumns(),
 ) {
     val isFullyMatched: Boolean get() = unmatchedNames.isEmpty()
 }
+
+/** Header presence, so duplicate detection compares only the facts this file carries. */
+data class CardioImportColumns(
+    val distanceAtGoal: Boolean = true,
+    val timeAtGoal: Boolean = true,
+    val readingSource: Boolean = true,
+    val console: Boolean = true,
+)
 
 /** One workout grouped from CSV rows sharing the same (Date, Workout Name). */
 data class PreviewSession(
@@ -44,6 +53,7 @@ data class PreviewCardioSession(
     val stepsCompleted: Int,
     val activity: String? = null,
     val sets: List<CardioSetResult> = emptyList(),
+    val consoleJson: String? = null,
 )
 
 /** One CSV row, resolved as far as it can be without user input. [seconds] is a

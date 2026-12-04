@@ -10,11 +10,13 @@ import cloud.trotter.log.strength.data.TrackerRepository
 import cloud.trotter.log.strength.data.db.StrengthDatabase
 import cloud.trotter.log.strength.data.db.entity.CardioSessionEntity
 import cloud.trotter.log.strength.data.prefs.SettingsStore
+import cloud.trotter.log.strength.data.serialization.ConsoleReadoutJson
 import cloud.trotter.log.strength.domain.model.CardioActivity
 import cloud.trotter.log.strength.domain.model.CardioRole
 import cloud.trotter.log.strength.domain.model.CardioSetResult
 import cloud.trotter.log.strength.domain.model.CardioSetSpec
 import cloud.trotter.log.strength.domain.model.CardioSetStatus
+import cloud.trotter.log.strength.domain.model.ConsoleReadout
 import cloud.trotter.log.strength.domain.model.DistanceSource
 import cloud.trotter.log.strength.domain.model.Measure
 import cloud.trotter.log.strength.domain.model.ReadingSource
@@ -97,6 +99,54 @@ class LogViewModelCardioGpsTest {
         return repo.logCardioSession(CardioSessionEntity(dayId = "A", mode = "OUTDOOR_RUN", hard = false,
             label = "Run", startedAt = now - 2_000_000, completedAt = now - 2_000_000 + seconds * 1000L,
             seconds = seconds, stepsCompleted = 1, activity = CardioActivity.ROAD_RUN.name), listOf(row))
+    }
+
+    private val estimated = CardioSetResult(CardioSetSpec(CardioRole.WORK, Measure.Time(1500)),
+        CardioSetStatus.FINISHED, 1620, 3650, DistanceSource.ESTIMATED, 3380, 1500, ReadingSource.ESTIMATED)
+
+    private suspend fun seedEstimated(row: CardioSetResult, prescribed: Boolean): Long =
+        repo.logCardioSession(CardioSessionEntity(dayId = "A", mode = "TREADMILL", hard = false,
+            label = "Run", startedAt = now - 2_000_000, completedAt = now - 2_000_000 + row.elapsedSeconds * 1000L,
+            seconds = row.elapsedSeconds, stepsCompleted = 1, activity = CardioActivity.TREADMILL_RUN.name,
+            consoleJson = ConsoleReadoutJson.encode(ConsoleReadout(planned = prescribed))), listOf(row))
+
+    @Test fun `editing 27 minutes to the 25 minute plan ignores an invalid hidden reading and saves equality`() = runTest(dispatcher) {
+        val id = seedEstimated(estimated, prescribed = true)
+        val handle = SavedStateHandle()
+        val vm = vm(handle)
+        vm.editCardio(id)
+        runCurrent()
+        vm.changeCardioEditReading("0")
+        vm.changeCardioEdit(requireNotNull(handle.get<CardioEntryDraft>("log_cardio_edit_draft")).copy(seconds = 1500))
+        runCurrent()
+        vm.saveCardioEdit()
+        runCurrent()
+
+        assertEquals(estimated.copy(elapsedSeconds = 1500, metresAtEnd = 3650), repo.history.cardioSetsFor(id).single())
+        val session = requireNotNull(repo.history.cardioSession(id))
+        assertEquals(1500, session.seconds)
+        assertEquals(session.startedAt + 1_500_000L, session.completedAt)
+        assertNull(handle.get<CardioEntryDraft>("log_cardio_edit_draft"))
+    }
+
+    @Test fun `a non prescribed estimated row ignores a hidden reading at its previewed end`() = runTest(dispatcher) {
+        val row = estimated.copy(spec = estimated.spec.copy(end = Measure.Time(1620)),
+            metresAtEnd = 3650, secondsAtEnd = 1620)
+        val id = seedEstimated(row, prescribed = false)
+        val handle = SavedStateHandle()
+        val vm = vm(handle)
+        vm.editCardio(id)
+        runCurrent()
+        vm.changeCardioEditReading("0")
+        vm.changeCardioEdit(requireNotNull(handle.get<CardioEntryDraft>("log_cardio_edit_draft")).copy(seconds = 1500))
+        runCurrent()
+        vm.saveCardioEdit()
+        runCurrent()
+
+        assertEquals(row.copy(spec = row.spec.copy(end = Measure.Time(1500)), elapsedSeconds = 1500,
+            secondsAtEnd = 1500), repo.history.cardioSetsFor(id).single())
+        assertEquals(1500, repo.history.cardioSession(id)?.seconds)
+        assertNull(handle.get<CardioEntryDraft>("log_cardio_edit_draft"))
     }
 
     @Test fun `History can replace a GPS reading while keeping its GPS total`() = runTest(dispatcher) {

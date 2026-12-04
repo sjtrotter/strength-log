@@ -1,5 +1,7 @@
 package cloud.trotter.log.strength.ui.day
 
+import cloud.trotter.log.strength.domain.model.CardioSetStatus
+import cloud.trotter.log.strength.domain.model.estimatedDistance
 import android.animation.ValueAnimator
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -92,6 +94,7 @@ import cloud.trotter.log.strength.ui.theme.accentEmphasis
 import cloud.trotter.log.strength.ui.theme.dayAccent
 import cloud.trotter.log.strength.ui.theme.onDayAccent
 import kotlinx.coroutines.delay
+import cloud.trotter.log.strength.ui.day.receipt.ReceiptCardioDistance
 
 @Composable
 internal fun SessionReceiptScreen(
@@ -218,8 +221,14 @@ internal fun SessionReceiptScreen(
                     CardioReceiptRowItem(if (receipt.recordsChecked) row else row.copy(record = null), receipt.dayIndex,
                         "${receipt.sessionId}:cardio:$index", { roll.value }, distanceUnitFor(receipt.activity),
                         progress.cardioSets.getOrNull(index).orEmpty(), sprint = progress.run?.dose != null,
-                        activity = receipt.activity, lastTime = progress.cardioLastTimes.getOrNull(index))
+                        activity = receipt.activity, lastTime = progress.cardioLastTimes.getOrNull(index),
+                        distanceEstimated = progress.cardioResults.any { it.status != CardioSetStatus.SKIPPED && it.estimatedDistance() })
                 }
+            }
+        }
+        if (receipt.cardioRows.isNotEmpty()) {
+            Box(Modifier.padding(horizontal = 16.dp)) {
+                ReceiptCardioDistance(progress.cardioResults, progress.console, receipt.activity)
             }
         }
         if (receipt.cardioRows.isNotEmpty() && progress.cardioSessionId != null) {

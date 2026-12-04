@@ -43,11 +43,11 @@ fun CardioSetSpec.endValue(): Int = when (val end = end) {
 
 enum class CardioSetStatus { FINISHED, SHORTENED, SKIPPED }
 
-enum class DistanceSource { MANUAL, GPS, HEALTH_CONNECT }
+enum class DistanceSource { MANUAL, GPS, HEALTH_CONNECT, ESTIMATED }
 
 /** A supplied reading's source: TYPED by the user, GPS measured between two fresh fixes of the phone's track.
  *  Stored by name; new constants go at the end. Null means derived from the totals or no reading. */
-enum class ReadingSource { TYPED, GPS }
+enum class ReadingSource { TYPED, GPS, ESTIMATED }
 
 /** What the phone's GPS saw over one set: [metres] from its start to its end, [complete] when the track
  *  covered the whole set, and [reading] at its planned end (metres at a time end, seconds at a distance end)

@@ -46,7 +46,7 @@ import cloud.trotter.log.strength.data.db.entity.WorkoutSessionEntity
         RunTrackEntity::class,
         TestResultEntity::class,
     ],
-    version = 34,
+    version = 35,
     exportSchema = true,
 )
 abstract class StrengthDatabase : RoomDatabase() {
@@ -109,6 +109,7 @@ abstract class StrengthDatabase : RoomDatabase() {
                     MIGRATION_31_32,
                     MIGRATION_32_33,
                     MIGRATION_33_34,
+                    MIGRATION_34_35,
                 )
                 .build()
     }

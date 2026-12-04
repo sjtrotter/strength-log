@@ -102,7 +102,7 @@ class TestGoalBackupTest {
         rows.forEach { repo.history.logTestResult(it) }
         val backup = service.export()
         val decoded = codec.decode(backup)
-        assertEquals(35, decoded.schemaVersion)
+        assertEquals(CURRENT_SCHEMA_VERSION, decoded.schemaVersion)
         val snapshot = decoded.toSnapshot()
         assertEquals(TestGoalJson.encode(goal), snapshot.plans.single().testGoalJson)
         assertEquals(rows, snapshot.testResults)
@@ -131,7 +131,7 @@ class TestGoalBackupTest {
         rows.forEach { repo.history.logTestResult(it) }
         val backup = service.export()
         val decoded = codec.decode(backup)
-        assertEquals(35, decoded.schemaVersion)
+        assertEquals(CURRENT_SCHEMA_VERSION, decoded.schemaVersion)
         assertEquals(listOf(60, 60), decoded.testResults.map { it.windowSeconds })
         assertEquals(rows, decoded.toSnapshot().testResults)
 

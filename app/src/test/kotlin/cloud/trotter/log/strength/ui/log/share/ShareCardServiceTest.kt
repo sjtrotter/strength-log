@@ -43,6 +43,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import cloud.trotter.log.strength.data.serialization.ConsoleReadoutJson
+import cloud.trotter.log.strength.domain.model.ConsoleReadout
+import cloud.trotter.log.strength.domain.model.DistanceSource
+import cloud.trotter.log.strength.domain.model.ReadingSource
 
 /**
  * [ShareCardService] end to end (docs/briefs/session-share.md §3): a real
@@ -231,4 +235,32 @@ class ShareCardServiceTest {
         startedAt = completedAt - 1_500_000, completedAt = completedAt, seconds = 1500,
         stepsCompleted = 1, planId = 1, activity = "ROAD_RUN",
     )
+
+    @Test fun `estimated distance omitted`() = runBlocking {
+        val workout = session("A").copy(planId = 1)
+        val cardio = cardioSession(workout.completedAt)
+        val estimated = ManualCardio.result(1500, 5000).copy(
+            distanceSource = DistanceSource.ESTIMATED,
+            readingSource = ReadingSource.ESTIMATED)
+        repo.importSessionHistory(listOf(ImportedSession(workout, listOf(set()))), newCustomExercises = emptyList(),
+            cardioSessions = listOf(ImportedCardioSession(cardio, listOf(estimated))))
+        val id = db.sessionDao().allSessions().single().id
+        assertEquals(listOf(ShareExerciseLine("ROAD RUN", "25:00")),
+            requireNotNull(service.buildContent(id)).exerciseLines.drop(1))
+    }
+
+    @Test fun `console distance used without adding partial set distances`() = runBlocking {
+        settings.setDistanceUnit(DistanceUnit.KM)
+        val workout = session("A").copy(planId = 1)
+        val cardio = cardioSession(workout.completedAt).copy(consoleJson =
+            ConsoleReadoutJson.encode(
+                ConsoleReadout(planned = true, totalMetres = 5000)))
+        repo.importSessionHistory(listOf(ImportedSession(workout, listOf(set()))), newCustomExercises = emptyList(),
+            cardioSessions = listOf(ImportedCardioSession(cardio,
+                listOf(ManualCardio.result(600, 2000), ManualCardio.result(900, null)))))
+        val id = db.sessionDao().allSessions().single().id
+        assertEquals(listOf(ShareExerciseLine("ROAD RUN", "5 KM · 25:00")),
+            requireNotNull(service.buildContent(id)).exerciseLines.drop(1))
+    }
+
 }

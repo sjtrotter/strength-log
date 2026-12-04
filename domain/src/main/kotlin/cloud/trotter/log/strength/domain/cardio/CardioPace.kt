@@ -1,5 +1,7 @@
 package cloud.trotter.log.strength.domain.cardio
 
+import cloud.trotter.log.strength.domain.model.estimatedDistance
+import cloud.trotter.log.strength.domain.model.estimatedReading
 import cloud.trotter.log.strength.domain.model.CardioActivity
 import cloud.trotter.log.strength.domain.model.CardioFamily
 import cloud.trotter.log.strength.domain.model.CardioRole
@@ -46,7 +48,9 @@ object CardioPace {
             it.spec.role == CardioRole.WORK && it.status != CardioSetStatus.SKIPPED && it.timing == null
         }.map { result ->
             val end = result.spec.end
-            if (result.metres == null && result.status == CardioSetStatus.FINISHED && end is Measure.Distance) {
+            if (result.estimatedDistance() || (result.metres == null && result.estimatedReading())) {
+                Effort(result.elapsedSeconds, null)
+            } else if (result.metres == null && result.status == CardioSetStatus.FINISHED && end is Measure.Distance) {
                 Effort(result.secondsAtEnd ?: result.elapsedSeconds, result.metresAtEnd ?: end.metres)
             } else Effort(result.elapsedSeconds, result.metres)
         }, setting)

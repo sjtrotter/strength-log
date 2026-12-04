@@ -41,8 +41,9 @@ import kotlinx.serialization.Serializable
  * v33 carries each-side results: a session set's left and right, and sides inside set payloads.
  * v34 carries each slot's load source; legacy strength credits are discarded on read.
  * v35 carries fitness-test goals and benchmark results with their rules.
+ * v36 carries console readouts, estimated distance sources and the stair climber.
  */
-const val CURRENT_SCHEMA_VERSION: Int = 35
+const val CURRENT_SCHEMA_VERSION: Int = 36
 
 /** The domain's own rest-timer defaults, so [SettingsBackup]'s v3 defaults are
  *  read from the one place that owns them rather than restated as literals. */
@@ -103,6 +104,9 @@ data class CardioSessionBackup(
     @OptIn(ExperimentalSerializationApi::class)
     @EncodeDefault(EncodeDefault.Mode.NEVER)
     val route: String? = null,
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val console: String? = null,
 )
 
 /** Position is list order; ids and the stored spec survive a full restore verbatim. */

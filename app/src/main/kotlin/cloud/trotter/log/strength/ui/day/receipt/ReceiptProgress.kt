@@ -28,6 +28,8 @@ import cloud.trotter.log.strength.ui.day.DayScreenBuilder
 import java.time.Instant
 import java.time.ZoneId
 import kotlinx.parcelize.Parcelize
+import cloud.trotter.log.strength.data.serialization.ConsoleReadoutJson
+import cloud.trotter.log.strength.domain.model.ConsoleReadout
 
 @Parcelize
 data class ReceiptProgress(val sessionId: Long?, val cardioSessionId: Long?, val planId: Long?, val dayId: String,
@@ -65,6 +67,8 @@ data class ReceiptProgressState(
     val runLadder: Boolean = false,
     val replan: ReceiptReplan? = null,
     val cardioLastTimes: List<CardioLastTime?> = emptyList(),
+    val console: ConsoleReadout? = null,
+    val cardioResults: List<CardioSetResult> = emptyList(),
 ) {
     val whyVisible: Boolean get() = lifts.isNotEmpty() || lightRemaining > 0 || lightEnded || cardioNext is CardioNextTime.Offer ||
         run?.let { it.credit || it.hold != null || it.change != CardioChange.Repeat || it.introLeft != null ||
@@ -97,6 +101,7 @@ internal object ReceiptProgressBuilder {
                 .maxWithOrNull(compareBy({ it.completedAt }, { it.id }))
         val results = entry?.id?.let { history.cardioSetsFor(it) }.orEmpty()
         val cardioSets = ReceiptBuilder.cardioGroups(results).map { it.sets }
+        val console = entry?.consoleJson?.let(ConsoleReadoutJson::decode)
         val activity = entry?.resolvedActivity()
         val cardioLastTimes = if (entry != null && activity != null) {
             val previous = cardio.filter { session ->
@@ -106,7 +111,7 @@ internal object ReceiptProgressBuilder {
             val latest = CardioBests.latest(activity, previous.map { sets[it.id].orEmpty() })
             ReceiptBuilder.cardioLastTimes(activity, results, latest)
         } else emptyList<CardioLastTime?>()
-        if (plan == null) return ReceiptProgressState(cardioSets = cardioSets, cardioLastTimes = cardioLastTimes)
+        if (plan == null) return ReceiptProgressState(cardioSets = cardioSets, cardioLastTimes = cardioLastTimes, console = console, cardioResults = results)
         val undo = repo.finishUndoState(identity.sessionId, identity.cardioSessionId)
         val sessions = history.slotSessionsById(plan.id, identity.dayId)
         val followed = identity.sessionId?.let { repo.followedWrites(it) }.orEmpty()
@@ -151,6 +156,6 @@ internal object ReceiptProgressBuilder {
             cardioSets, run, day?.cardioRule?.ladderLevel != null || run?.from != null,
             counter?.replan?.let { ReceiptReplan(SetupRecipeJson.phase(it.recipeAfter), offered = false) }
                 ?: counter?.replanOffer?.let { ReceiptReplan(it.phase?.let(RunPhase::valueOf), offered = true) },
-            cardioLastTimes = cardioLastTimes)
+            cardioLastTimes = cardioLastTimes, console = console, cardioResults = results)
     }
 }

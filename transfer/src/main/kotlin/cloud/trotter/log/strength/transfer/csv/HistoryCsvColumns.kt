@@ -41,6 +41,7 @@ val HISTORY_CSV_HEADER: List<String> = listOf(
     "Cardio Mode",
     "RIR",
     "Left Weight", "Left Reps", "Left Seconds", "Right Weight", "Right Reps", "Right Seconds",
+    "Distance At Goal", "Time At Goal", "Reading Source", "Console",
 )
 
 /** Fields read by the header-driven strength and cardio import paths. */
@@ -48,6 +49,7 @@ internal enum class HistoryField {
     DATE, WORKOUT_NAME, DURATION, EXERCISE_NAME, SET_ORDER, WEIGHT, WEIGHT_UNIT,
     SET_TYPE, REPS, SECONDS, DISTANCE, DISTANCE_UNIT, NOTES, WORKOUT_NOTES, RPE, PLAN,
     ACTIVITY, ROLE, TARGET, AIM, HARD, STATUS, DISTANCE_SOURCE, STEPS_COMPLETED, CARDIO_MODE, RIR,
+    DISTANCE_AT_GOAL, TIME_AT_GOAL, READING_SOURCE, CONSOLE,
 }
 
 /** Header spellings recognized for each field, matched case/whitespace-
@@ -80,6 +82,10 @@ internal val HISTORY_FIELD_ALIASES: Map<HistoryField, List<String>> = mapOf(
     HistoryField.STEPS_COMPLETED to listOf("Steps Completed"),
     HistoryField.CARDIO_MODE to listOf("Cardio Mode"),
     HistoryField.RIR to listOf("RIR"),
+    HistoryField.DISTANCE_AT_GOAL to listOf("Distance At Goal"),
+    HistoryField.TIME_AT_GOAL to listOf("Time At Goal"),
+    HistoryField.READING_SOURCE to listOf("Reading Source"),
+    HistoryField.CONSOLE to listOf("Console"),
 )
 
 internal const val CARDIO_MARKER = "cardio"

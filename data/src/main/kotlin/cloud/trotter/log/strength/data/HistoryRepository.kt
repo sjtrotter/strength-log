@@ -55,6 +55,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import cloud.trotter.log.strength.data.serialization.ConsoleReadoutJson
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class HistoryRepository(
@@ -192,6 +193,7 @@ class HistoryRepository(
         metres: Int?,
         note: String,
         readingAtEnd: Int? = null,
+        distanceEdited: Boolean = false,
     ) {
         db.withTransaction {
             val session = cardioSessionDao.byId(id) ?: return@withTransaction
@@ -202,8 +204,11 @@ class HistoryRepository(
                 val result = results.single()
                 val edited = requireNotNull(CardioEdit.apply(requireNotNull(result.toDomainOrNull()
                     ?: result.copy(centis = null, timingMethod = null, startProtocol = null).toDomainOrNull()),
-                    editedSeconds, metres, readingAtEnd))
-                if (editedSeconds != result.elapsedSeconds || metres != result.metres || readingAtEnd != null) {
+                    editedSeconds, metres, readingAtEnd, prescribed = session.consoleJson?.let {
+                        ConsoleReadoutJson.decode(it).planned
+                    } == true, distanceEdited = distanceEdited))
+                if (editedSeconds != result.elapsedSeconds || metres != result.metres || readingAtEnd != null ||
+                    edited.distanceSource?.name != result.distanceSource) {
                     cardioSetResultDao.update(result.copy(
                         specJson = CardioBlockJson.encodeSet(edited.spec),
                         status = edited.status.name,

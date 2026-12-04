@@ -1,5 +1,6 @@
 package cloud.trotter.log.strength.domain.progression
 
+import cloud.trotter.log.strength.domain.model.ReadingSource
 import cloud.trotter.log.strength.domain.model.CardioActivity
 import cloud.trotter.log.strength.domain.model.CardioBlock
 import cloud.trotter.log.strength.domain.model.CardioRole
@@ -179,4 +180,13 @@ class RunCapTest {
         assertEquals(RecentMaxima(null, 1800), RecentMaxima(null, 1800).max(RecentMaxima(null, 900)))
         assertFailsWith<IllegalArgumentException> { RecentMaxima(null, null) }
     }
+
+    @Test fun `estimated metres fall back to seconds`() {
+        val row = CardioSetResult(CardioSetSpec(CardioRole.WORK, Measure.Time(1500)),
+            CardioSetStatus.FINISHED, 1500, 4020, DistanceSource.ESTIMATED, 4020, 1500, ReadingSource.ESTIMATED)
+        assertEquals(RecentMaxima(null, 1500), RunCap.maxima(listOf(listOf(row))))
+        assertNull(RunCap.metres(row.copy(distanceSource = DistanceSource.MANUAL)))
+        assertNull(RunCap.metres(row.copy(readingSource = ReadingSource.TYPED)))
+    }
+
 }

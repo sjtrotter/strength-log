@@ -1,6 +1,18 @@
 package cloud.trotter.log.strength.ui.day.receipt
 
 import androidx.compose.runtime.Composable
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import cloud.trotter.log.strength.domain.model.CardioActivity
+import cloud.trotter.log.strength.domain.model.CardioSetResult
+import cloud.trotter.log.strength.domain.model.CardioSetStatus
+import cloud.trotter.log.strength.domain.model.ConsoleReadout
+import cloud.trotter.log.strength.domain.model.sessionMetres
+import cloud.trotter.log.strength.domain.model.sessionDistanceEstimated
+import cloud.trotter.log.strength.ui.day.estimatedDistanceText
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.pluralStringResource
 import cloud.trotter.log.strength.domain.progression.SprintDose
@@ -159,4 +171,23 @@ private fun runWhyLine(state: ReceiptProgressState, name: String): String? {
         }
         CardioChange.Repeat, CardioChange.Restart -> null
     }
+}
+
+/** Session totals come from the complete set distances or the console, never their sum. */
+@Composable
+internal fun ReceiptCardioDistance(sets: List<CardioSetResult>, console: ConsoleReadout?, activity: CardioActivity?) {
+    if (console == null) return
+    val metres = sessionMetres(sets, console) ?: return
+    val unit = distanceUnitFor(activity)
+    val estimated = sessionDistanceEstimated(sets, console)
+    val value = when {
+        estimated -> stringResource(R.string.cardio_distance_about, estimatedDistanceText(metres, unit))
+        console.totalMetres != null && sets.any { it.status != CardioSetStatus.SKIPPED && it.metres == null } ->
+            stringResource(R.string.cardio_distance_console, unit.format(metres))
+        else -> unit.format(metres)
+    }
+    val line = stringResource(R.string.cardio_distance_total, value)
+    val spoken = if (estimated) stringResource(R.string.cardio_distance_estimated, line) else line
+    Text(line, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.semantics { contentDescription = spoken })
 }

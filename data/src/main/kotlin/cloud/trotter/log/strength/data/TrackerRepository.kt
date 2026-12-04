@@ -136,6 +136,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import cloud.trotter.log.strength.data.serialization.ConsoleReadoutJson
 
 /**
  * Program and workout access (spec §7 surface, extended by PLAN.md
@@ -956,6 +957,7 @@ class TrackerRepository(
         require(session.activity == null || CardioActivity.entries.any { it.name == session.activity }) {
             "cardio activity must be stored as CardioActivity.name"
         }
+        session.consoleJson?.let { ConsoleReadoutJson.decode(it).validate(sets) }
         val ownerId = session.planId
         val unit = settings.unitFlow.first()
         return withDiagnostics { events ->

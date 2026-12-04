@@ -1,5 +1,7 @@
 package cloud.trotter.log.strength.domain.records
 
+import cloud.trotter.log.strength.domain.model.estimatedDistance
+import cloud.trotter.log.strength.domain.model.estimatedReading
 import cloud.trotter.log.strength.domain.model.CardioActivity
 import cloud.trotter.log.strength.domain.model.CardioRole
 import cloud.trotter.log.strength.domain.model.CardioSetResult
@@ -20,7 +22,8 @@ object CardioBests {
     /** At-end readings exclude the overrun; older time rows must end at exactly the planned seconds.
      *  A timed sprint rep counts only in its own series ([SprintComparison]). */
     fun counts(result: CardioSetResult): Boolean =
-        result.timing == null && result.spec.role == CardioRole.WORK && FinishedRule.reading(result) != null &&
+        !result.estimatedReading() && !(result.estimatedDistance() && result.readingSource == null) &&
+            result.timing == null && result.spec.role == CardioRole.WORK && FinishedRule.reading(result) != null &&
             (FinishedRule.finished(result) ?: (result.status == CardioSetStatus.FINISHED &&
                 (result.spec.end as? Measure.Time)?.let { result.elapsedSeconds == it.seconds } != false))
 

@@ -34,8 +34,8 @@ sealed class CsvImportError(message: String, cause: Throwable? = null) : Excepti
     /** A data row is malformed: wrong field count, an unparsable date/number,
      *  or a "Weight Unit" cell that isn't lb/kg. [line] is 1-based and counts
      *  the header, matching what a spreadsheet's row number would show. */
-    class MalformedRow(val line: Int, val detail: String) :
-        CsvImportError("Row $line: $detail")
+    class MalformedRow(val line: Int, val detail: String, cause: Throwable? = null) :
+        CsvImportError("Row $line: $detail", cause)
 
     /** [CsvHistoryImporter.commit] was called without an approved pattern for
      *  every name [CsvImportPreview.unmatchedNames] listed. */

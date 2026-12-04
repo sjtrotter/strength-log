@@ -31,6 +31,12 @@ import cloud.trotter.log.strength.domain.units.DistanceUnit
 import cloud.trotter.log.strength.domain.units.WeightUnit
 import cloud.trotter.log.strength.sync.RemoteTick
 import kotlinx.parcelize.Parcelize
+import cloud.trotter.log.strength.domain.model.CardioActivity
+import cloud.trotter.log.strength.domain.model.CardioBlock
+import cloud.trotter.log.strength.domain.model.CardioSetResult
+import cloud.trotter.log.strength.domain.model.ConsoleReadout
+import cloud.trotter.log.strength.domain.model.SprintTime
+import cloud.trotter.log.strength.domain.model.StartProtocol
 
 @Parcelize
 @Immutable
@@ -345,8 +351,8 @@ data class WatchStatus(val kind: WatchStatusKind, val changeCount: Int = 0)
 
 @Immutable
 data class SprintRepUi(val armed: Boolean, val beepElapsedMillis: Long?,
-                       val protocol: cloud.trotter.log.strength.domain.model.StartProtocol,
-                       val lastTime: cloud.trotter.log.strength.domain.model.SprintTime?)
+                       val protocol: StartProtocol,
+                       val lastTime: SprintTime?)
 
 @Immutable
 data class CardioCardState(
@@ -360,15 +366,15 @@ data class CardioCardState(
     /** Most recent logged session for this day, derived from Room history. */
     val loggedSeconds: Int? = null,
     val loggedSessionId: Long? = null,
-    val loggedSets: List<cloud.trotter.log.strength.domain.model.CardioSetResult> = emptyList(),
-    val block: cloud.trotter.log.strength.domain.model.CardioBlock? = null,
+    val loggedSets: List<CardioSetResult> = emptyList(),
+    val block: CardioBlock? = null,
     val run: CardioRun? = null,
     val distanceRuns: List<CardioRun> = emptyList(),
     val canAddSet: Boolean = true,
     val finishesDay: Boolean = false,
     val runDistanceText: String = "",
     val distanceUnit: DistanceUnit = DistanceUnit.MI,
-    val loggedActivity: cloud.trotter.log.strength.domain.model.CardioActivity? = null,
+    val loggedActivity: CardioActivity? = null,
     val distanceInputs: List<CardioDistanceInput> = emptyList(),
     val readingInputs: List<CardioReadingInput> = emptyList(),
     val nextTime: CardioNextTime? = null,
@@ -378,6 +384,7 @@ data class CardioCardState(
     val gpsSets: List<CardioGpsSet> = emptyList(),
     val sprint: SprintStartUi? = null,
     val sprintRep: SprintRepUi? = null,
+    val console: ConsoleReadout? = null,
 )
 
 data class SprintStartUi(val dose: SprintDose, val shortenedReps: Int?, val daysSince: Long?, val spacingDays: Int,

@@ -1,5 +1,7 @@
 package cloud.trotter.log.strength.ui.day.receipt
 
+import cloud.trotter.log.strength.domain.model.estimatedDistance
+import cloud.trotter.log.strength.domain.model.estimatedReading
 import android.animation.ValueAnimator
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -345,6 +347,7 @@ internal fun CardioReceiptRowItem(
     row: CardioReceiptRow, dayIndex: Int, rowKey: String, roll: () -> Float, unit: DistanceUnit,
     sets: List<CardioSetResult> = emptyList(), sprint: Boolean = false,
     activity: CardioActivity? = null, lastTime: CardioLastTime? = null,
+    distanceEstimated: Boolean = false,
 ) {
     val resources = LocalContext.current.resources
     val legs = sets.map { CardioLegs.of(it, unit, resources) }
@@ -354,23 +357,28 @@ internal fun CardioReceiptRowItem(
         SkippedReceiptRow(name)
         return
     }
-    val pace = if (activity != null && row.role == CardioRole.WORK && bestInterval(row) != null) {
+    val hasEstimatedDistance = distanceEstimated || sets.any { it.status != CardioSetStatus.SKIPPED && it.estimatedDistance() }
+    val pace = if (!hasEstimatedDistance && activity != null && row.role == CardioRole.WORK && bestInterval(row) != null) {
         CardioPace.of(activity, row.intervals.mapIndexedNotNull { index, interval ->
             val set = sets.getOrNull(index)
-            if (interval.status == CardioSetStatus.SKIPPED || set?.timing != null) null
+            if (interval.status == CardioSetStatus.SKIPPED || set?.timing != null ||
+                set?.estimatedDistance() == true || (interval.metres == null && set?.estimatedReading() == true)) null
             else if (interval.metres == null && interval.status == CardioSetStatus.FINISHED && set != null) {
                 CardioPace.Effort(set.secondsAtEnd ?: interval.elapsedSeconds, row.endMetres)
             } else CardioPace.Effort(interval.elapsedSeconds, interval.metres)
         }, LocalDistanceUnit.current)
     } else null
-    val spoken = spokenCardioRow(row, unit, sprint, pace, lastTime) + singleLeg?.let { " ${it.at}. ${it.past}" }.orEmpty()
+    val bestIndex = bestInterval(row)?.let { row.intervals.indexOf(it) }
+    val estimated = (bestIndex?.let { sets.getOrNull(it) } ?: sets.singleOrNull())?.estimatedDistance() == true
+    val estimateWord = if (sets.any { it.estimatedDistance() || it.estimatedReading() }) stringResource(R.string.cardio_estimated) + ". " else ""
+    val spoken = estimateWord + spokenCardioRow(row, unit, sprint, pace, lastTime) + singleLeg?.let { " ${it.at}. ${it.past}" }.orEmpty()
     val expandable = row.intervals.size > 1 && (row.role == CardioRole.WORK || legs.any { it != null })
     ExpandableReceiptRow(rowKey, name, spoken, expandable,
         dayIndex, row.record?.kind, values = {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (row.role == CardioRole.WORK && bestInterval(row) != null) ValueLabel(cardioValueLabel(row), Modifier.alignByBaseline())
                 val missing = row.role == CardioRole.WORK && bestInterval(row) == null
-                Text(cardioValue(row, unit, sprint), style = if (missing) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.headlineSmall,
+                Text(cardioValue(row, unit, sprint, estimated = estimated), style = if (missing) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.headlineSmall,
                     color = if (missing) MaterialTheme.colorScheme.onSurfaceVariant
                         else if (row.record != null) accentEmphasis(dayIndex) else MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.alignByBaseline().then(if (row.record != null) Modifier.graphicsLayer {
@@ -392,8 +400,11 @@ internal fun CardioReceiptRowItem(
                 val childRow = sets.getOrNull(index)?.spec?.end?.let { end ->
                     row.copy(endSeconds = (end as? Measure.Time)?.seconds, endMetres = (end as? Measure.Distance)?.metres)
                 } ?: row
-                ReceiptSetLine(index, cardioIntervalValue(childRow, interval, unit, sprint),
-                    spokenInterval(childRow, index, unit, sprint) + leg?.let { " ${it.at}. ${it.past}" }.orEmpty(), dayIndex,
+                val childEstimated = sets.getOrNull(index)?.let { it.estimatedDistance() || it.estimatedReading() } == true
+                val childValue = cardioIntervalValue(childRow, interval, unit, sprint,
+                    estimated = sets.getOrNull(index)?.estimatedDistance() == true)
+                ReceiptSetLine(index, childValue,
+                    (if (childEstimated) stringResource(R.string.cardio_estimated) + ". " else "") + spokenInterval(childRow, index, unit, sprint) + leg?.let { " ${it.at}. ${it.past}" }.orEmpty(), dayIndex,
                     row.record?.takeIf { it.intervalIndex == index }?.let { stringResource(R.string.receipt_set_pr_note, cardioPrevious(it, unit)) })
                 leg?.let {
                     ReceiptAfter(it.at, it.at)

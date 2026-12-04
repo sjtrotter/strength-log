@@ -49,4 +49,72 @@ class CardioEditTest {
     @Test fun `an exact GPS finish accepts a typed reading`() {
         assertEquals(exact.copy(metresAtEnd = 805, readingSource = ReadingSource.TYPED), CardioEdit.apply(exact, 300, 888, 805))
     }
+
+    @Test fun `prescribed row keeps its end whatever its readings`() {
+        val blank = exact.copy(metres = null, distanceSource = null, metresAtEnd = null, readingSource = null)
+        val edited = requireNotNull(CardioEdit.apply(blank, 320, null, null, prescribed = true))
+        assertEquals(Measure.Time(300), edited.spec.end)
+        assertEquals(300, edited.secondsAtEnd)
+    }
+
+    @Test fun `hand-logged row still moves its end`() {
+        val edited = requireNotNull(CardioEdit.apply(exact, 320, 888, null, prescribed = false))
+        assertEquals(Measure.Time(320), edited.spec.end)
+    }
+
+    private val estimated = CardioSetResult(CardioSetSpec(CardioRole.WORK, Measure.Time(1500)),
+        CardioSetStatus.FINISHED, 1620, 3650, DistanceSource.ESTIMATED, 3380, 1500, ReadingSource.ESTIMATED)
+
+    @Test fun `estimated reading follows an edited total`() {
+        val result = requireNotNull(CardioEdit.apply(estimated, 1620, 4000, null, prescribed = true))
+        assertEquals(3700, result.metresAtEnd)
+        assertEquals(ReadingSource.ESTIMATED, result.readingSource)
+        assertEquals(DistanceSource.MANUAL, result.distanceSource)
+        val typed = requireNotNull(CardioEdit.apply(estimated, 1620, 4000, 3500, prescribed = true))
+        assertEquals(3500, typed.metresAtEnd)
+        assertEquals(ReadingSource.TYPED, typed.readingSource)
+        val cleared = requireNotNull(CardioEdit.apply(estimated, 1620, null, null, prescribed = true))
+        assertNull(cleared.metresAtEnd)
+        assertNull(cleared.readingSource)
+        assertNull(cleared.distanceSource)
+    }
+
+    @Test fun `equal plan`() {
+        val result = requireNotNull(CardioEdit.apply(estimated, 1500, 3400, null, prescribed = true))
+        assertEquals(Measure.Time(1500), result.spec.end)
+        assertEquals(3400, result.metresAtEnd)
+        assertEquals(1500, result.secondsAtEnd)
+        assertEquals(ReadingSource.TYPED, result.readingSource)
+        val kept = requireNotNull(CardioEdit.apply(estimated, 1500, 3650, null, prescribed = true))
+        assertEquals(3650, kept.metresAtEnd)
+        assertEquals(ReadingSource.ESTIMATED, kept.readingSource)
+    }
+
+    @Test fun `below plan`() {
+        val result = requireNotNull(CardioEdit.apply(estimated, 1499, 3400, null, prescribed = true))
+        assertEquals(Measure.Time(1500), result.spec.end)
+        assertNull(result.metresAtEnd)
+        assertNull(result.secondsAtEnd)
+        assertNull(result.readingSource)
+        val typed = estimated.copy(distanceSource = DistanceSource.MANUAL, readingSource = ReadingSource.TYPED)
+        assertNull(CardioEdit.apply(typed, 1499, 3400, null, prescribed = true)?.metresAtEnd)
+    }
+
+    @Test fun `above plan`() {
+        val result = requireNotNull(CardioEdit.apply(estimated, 1501, 1006, null, prescribed = true))
+        assertEquals(Measure.Time(1500), result.spec.end)
+        assertEquals(1006, result.metresAtEnd)
+        assertEquals(1500, result.secondsAtEnd)
+        assertEquals(ReadingSource.ESTIMATED, result.readingSource)
+        assertEquals(1000, CardioEdit.apply(estimated, 1510, 1007, null, prescribed = true)?.metresAtEnd)
+    }
+
+
+    @Test fun `confirming an unchanged estimate makes its total manual`() {
+        val result = requireNotNull(CardioEdit.apply(estimated, 1620, 3650, null,
+            prescribed = true, distanceEdited = true))
+        assertEquals(DistanceSource.MANUAL, result.distanceSource)
+        assertEquals(3380, result.metresAtEnd)
+        assertEquals(ReadingSource.ESTIMATED, result.readingSource)
+    }
 }

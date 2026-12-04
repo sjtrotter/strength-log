@@ -24,6 +24,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import cloud.trotter.log.strength.ui.day.estimatedDistanceText
 
 @Composable
 internal fun receiptMeta(completedAt: Long, minutes: Int?): String {
@@ -213,7 +214,9 @@ internal fun bestInterval(row: CardioReceiptRow): CardioInterval? {
 }
 
 @Composable
-internal fun visibleDistance(metres: Int, unit: DistanceUnit): String = unit.format(metres)
+internal fun visibleDistance(metres: Int, unit: DistanceUnit, estimated: Boolean = false): String =
+    if (estimated) stringResource(R.string.cardio_distance_about, estimatedDistanceText(metres, unit))
+    else unit.format(metres)
 
 @Composable
 internal fun spokenDistance(metres: Int, unit: DistanceUnit): String =
@@ -224,16 +227,16 @@ internal fun spokenDistance(metres: Int, unit: DistanceUnit): String =
     })
 
 @Composable
-internal fun cardioValue(row: CardioReceiptRow, unit: DistanceUnit, sprint: Boolean = false): String {
+internal fun cardioValue(row: CardioReceiptRow, unit: DistanceUnit, sprint: Boolean = false, estimated: Boolean = false): String {
     if (row.intervals.all { it.status == CardioSetStatus.SKIPPED }) return stringResource(R.string.cardio_skipped)
     if (row.intervals.size == 1 && row.intervals.single().status == CardioSetStatus.SHORTENED) {
-        return shortenedInterval(row, row.intervals.single(), unit, sprint = sprint)
+        return shortenedInterval(row, row.intervals.single(), unit, sprint = sprint, estimated = estimated)
     }
     if (row.role != CardioRole.WORK) return ClockText.minutesSeconds(row.intervals.sumOf { it.elapsedSeconds })
     val best = bestInterval(row)
     return if (row.endMetres != null) best?.let { ClockText.minutesSeconds(it.elapsedSeconds) }
         ?: stringResource(R.string.receipt_cardio_not_finished)
-    else best?.metres?.let { visibleDistance(it, unit) } ?: stringResource(R.string.receipt_cardio_distance_missing)
+    else best?.metres?.let { visibleDistance(it, unit, estimated) } ?: stringResource(R.string.receipt_cardio_distance_missing)
 }
 
 @Composable
@@ -296,11 +299,11 @@ internal fun spokenCardioRow(row: CardioReceiptRow, unit: DistanceUnit, sprint: 
 }
 
 @Composable
-internal fun cardioIntervalValue(row: CardioReceiptRow, interval: CardioInterval, unit: DistanceUnit, sprint: Boolean = false): String {
+internal fun cardioIntervalValue(row: CardioReceiptRow, interval: CardioInterval, unit: DistanceUnit, sprint: Boolean = false, estimated: Boolean = false): String {
     if (interval.status == CardioSetStatus.SKIPPED) return stringResource(R.string.cardio_skipped)
     val value = if (row.endMetres != null) ClockText.minutesSeconds(interval.elapsedSeconds)
-        else interval.metres?.let { visibleDistance(it, unit) } ?: stringResource(R.string.receipt_cardio_not_entered)
-    return if (interval.status == CardioSetStatus.SHORTENED) shortenedInterval(row, interval, unit, sprint = sprint) else value
+        else interval.metres?.let { visibleDistance(it, unit, estimated) } ?: stringResource(R.string.receipt_cardio_not_entered)
+    return if (interval.status == CardioSetStatus.SHORTENED) shortenedInterval(row, interval, unit, sprint = sprint, estimated = estimated) else value
 }
 
 @Composable
@@ -333,7 +336,7 @@ internal fun recoveryText(seconds: List<Int>, spoken: Boolean = false): String {
 
 @Composable
 private fun shortenedInterval(row: CardioReceiptRow, interval: CardioInterval, unit: DistanceUnit, spoken: Boolean = false,
-    sprint: Boolean = false): String {
+    sprint: Boolean = false, estimated: Boolean = false): String {
     val plannedSeconds = row.endSeconds
     val plannedMetres = row.endMetres
     val actual: String
@@ -342,7 +345,7 @@ private fun shortenedInterval(row: CardioReceiptRow, interval: CardioInterval, u
         actual = if (spoken) spokenDuration(interval.elapsedSeconds) else ClockText.minutesSeconds(interval.elapsedSeconds)
         planned = if (spoken) spokenDuration(plannedSeconds) else ClockText.minutesSeconds(plannedSeconds)
     } else if (plannedMetres != null) {
-        actual = interval.metres?.let { if (spoken) spokenDistance(it, unit) else visibleDistance(it, unit) }
+        actual = interval.metres?.let { if (spoken) spokenDistance(it, unit) else visibleDistance(it, unit, estimated) }
             ?: stringResource(R.string.receipt_cardio_not_entered)
         planned = if (sprint) SprintEvent.label(plannedMetres, unit)
             else if (spoken) spokenDistance(plannedMetres, unit) else visibleDistance(plannedMetres, unit)

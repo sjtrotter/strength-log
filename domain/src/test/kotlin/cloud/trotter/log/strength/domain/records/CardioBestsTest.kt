@@ -1,5 +1,6 @@
 package cloud.trotter.log.strength.domain.records
 
+import cloud.trotter.log.strength.domain.model.ReadingSource
 import cloud.trotter.log.strength.domain.model.CardioActivity
 import cloud.trotter.log.strength.domain.model.CardioRole
 import cloud.trotter.log.strength.domain.model.CardioSetResult
@@ -158,4 +159,14 @@ class CardioBestsTest {
         assertEquals(listOf(PrKind.FASTER, PrKind.FARTHER),
             CardioBests.records(activity, listOf(distance, tiedDistance, time), standing).map { it.kind })
     }
+
+    @Test fun `estimated reading never records`() {
+        val row = CardioSetResult(CardioSetSpec(CardioRole.WORK, Measure.Time(1500)),
+            CardioSetStatus.FINISHED, 1500, 4020, DistanceSource.ESTIMATED, 4020, 1500, ReadingSource.ESTIMATED)
+        assertFalse(CardioBests.counts(row))
+        assertTrue(CardioBests.bests(CardioActivity.TREADMILL_RUN, listOf(row)).isEmpty())
+        assertTrue(CardioBests.counts(row.copy(distanceSource = DistanceSource.MANUAL, readingSource = ReadingSource.TYPED)))
+        assertTrue(CardioBests.counts(row.copy(readingSource = ReadingSource.TYPED)))
+    }
+
 }

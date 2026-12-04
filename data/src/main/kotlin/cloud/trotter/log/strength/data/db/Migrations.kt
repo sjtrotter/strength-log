@@ -628,3 +628,10 @@ val MIGRATION_33_34 = object : Migration(33, 34) {
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_test_result_eventId_eventVersion` ON `test_result` (`eventId`, `eventVersion`)")
     }
 }
+
+/** v34 → v35: console readouts; distance provenance stays in the existing text columns (#676). */
+val MIGRATION_34_35 = object : Migration(34, 35) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE cardio_session ADD COLUMN consoleJson TEXT")
+    }
+}

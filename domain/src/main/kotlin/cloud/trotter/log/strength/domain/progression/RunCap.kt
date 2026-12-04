@@ -1,5 +1,7 @@
 package cloud.trotter.log.strength.domain.progression
 
+import cloud.trotter.log.strength.domain.model.estimatedDistance
+import cloud.trotter.log.strength.domain.model.estimatedReading
 import cloud.trotter.log.strength.domain.model.CardioBlock
 import cloud.trotter.log.strength.domain.model.CardioRole
 import cloud.trotter.log.strength.domain.model.CardioSetResult
@@ -28,8 +30,11 @@ object RunCap {
         )
     }.reduceOrNull { maximum, session -> maximum.max(session) }
 
-    internal fun metres(result: CardioSetResult): Int? = result.metresAtEnd ?: result.metres ?:
-        (result.spec.end as? Measure.Distance)?.metres?.takeIf { result.status == CardioSetStatus.FINISHED }
+    internal fun metres(result: CardioSetResult): Int? {
+        if (result.estimatedDistance() || result.estimatedReading()) return null
+        return result.metresAtEnd ?: result.metres ?:
+            (result.spec.end as? Measure.Distance)?.metres?.takeIf { result.status == CardioSetStatus.FINISHED }
+    }
 
     internal fun finished(results: List<CardioSetResult>): Boolean {
         val work = results.filter { it.spec.role == CardioRole.WORK }

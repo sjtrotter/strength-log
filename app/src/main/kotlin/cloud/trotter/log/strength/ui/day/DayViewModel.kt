@@ -127,6 +127,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import cloud.trotter.log.strength.data.serialization.ConsoleReadoutJson
 
 /**
  * Day screen ViewModel (spec §8.2, MVVM/UDF). Holds no working truth of its own:
@@ -3169,7 +3170,7 @@ class DayViewModel @Inject constructor(
     private fun buildCardioState(
         state: DayUiState,
         history: List<CardioSessionEntity>,
-        sets: Map<Long, List<cloud.trotter.log.strength.domain.model.CardioSetResult>>,
+        sets: Map<Long, List<CardioSetResult>>,
         savedRun: CardioRun?,
         context: DayContext?,
     ): CardioCardState? {
@@ -3212,7 +3213,7 @@ class DayViewModel @Inject constructor(
         val base = sourceCard?.let { source ->
             val loggedActivity = logged?.activity?.let { name -> CardioActivity.entries.firstOrNull { it.name == name } }
             val completed = activeRun == null && loggedSets.isNotEmpty()
-            source.copy(nextTime = nextTime, sprint = sprint, distanceUnit = distanceUnit.value, loggedSeconds = logged?.seconds, loggedSessionId = logged?.id, loggedSets = loggedSets,
+            source.copy(console = logged?.consoleJson?.let(ConsoleReadoutJson::decode), nextTime = nextTime, sprint = sprint, distanceUnit = distanceUnit.value, loggedSeconds = logged?.seconds, loggedSessionId = logged?.id, loggedSets = loggedSets,
                 label = if (completed && loggedActivity != null) activityLabel(loggedActivity) else source.label,
                 loggedActivity = loggedActivity,
                 distanceRuns = distanceRuns().filter { it.dayId == state.viewDayId && it.planId == state.planId },

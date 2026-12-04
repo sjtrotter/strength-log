@@ -190,7 +190,7 @@ class LogViewModelCardioGpsTest {
         rows: List<CardioSetResult>,
         console: ConsoleReadout = ConsoleReadout(planned = true),
         activity: CardioActivity = CardioActivity.ROWER,
-    ): Long = repo.logCardioSession(CardioSessionEntity(mode = "LOW_IMPACT", hard = false,
+    ): Long = repo.logCardioSession(CardioSessionEntity(dayId = "A", mode = "LOW_IMPACT", hard = false,
         label = "Machine", startedAt = now - 2_000_000, completedAt = now - 100_000,
         seconds = rows.sumOf { it.elapsedSeconds }, stepsCompleted = rows.size,
         activity = activity.name, consoleJson = ConsoleReadoutJson.encode(console)), rows)

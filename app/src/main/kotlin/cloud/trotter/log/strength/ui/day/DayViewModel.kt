@@ -241,6 +241,8 @@ class DayViewModel @Inject constructor(
     private val distanceInputs = savedState.getStateFlow<ArrayList<CardioDistanceInput>>(KEY_CARDIO_DISTANCE_INPUTS, arrayListOf())
     private val pendingCardioDistances = savedState.getStateFlow<ArrayList<CardioRun>>(KEY_CARDIO_DISTANCES, arrayListOf())
     private val deferredCardioReceipt = savedState.getStateFlow<CardioRun?>(KEY_DEFERRED_CARDIO_RECEIPT, null)
+    private val deferredCardioDistanceRunId = savedState.getStateFlow<String?>(KEY_DEFERRED_CARDIO_DISTANCE_RUN_ID,
+        cardioRun.value?.runId.takeIf { deferredCardioReceipt.value != null })
     private var cardioDraftSaveInFlight = false
     private var cardioAlertAnchor: String? = null
     private var goalPassed: Pair<String, Int>? = null
@@ -1257,10 +1259,12 @@ class DayViewModel @Inject constructor(
         var ended = stepCardio(run) { exec, meter -> exec.reconcile(cardioClock.clocks(), meter, waitForFix = false) }
         if (ended.running) {
             val active = ended
+            val metres = legacyRunDistanceFor(active)?.metres().takeIf { active.block.openEnded }
             ended = stepCardio(active) { exec, meter ->
                 exec.finishStep(if (active.block.openEnded) CardioSetStatus.FINISHED else CardioSetStatus.SHORTENED,
                     cardioElapsedSeconds(active), cardioClock.clocks(),
-                    metres = legacyRunDistanceFor(active)?.metres().takeIf { active.block.openEnded }, requestDistance = false,
+                    metres = metres,
+                    requestDistance = active.block.openEnded && active.block.activity.usesGps && meter == null && metres == null,
                     gps = meter?.let { exec.measure(it, cardioClock.clocks()) })
             }
         }
@@ -1844,6 +1848,7 @@ class DayViewModel @Inject constructor(
         }
         // Keep the first due receipt when another run finishes before the screen is free.
         if (deferredCardioReceipt.value == null) {
+            savedState[KEY_DEFERRED_CARDIO_DISTANCE_RUN_ID] = cardioRun.value?.runId
             savedState[KEY_DEFERRED_CARDIO_RECEIPT] = run
         } else {
             clearCardioRecordState(run)
@@ -1882,6 +1887,7 @@ class DayViewModel @Inject constructor(
         }
         clearCardioRecordState(run)
         savedState[KEY_DEFERRED_CARDIO_RECEIPT] = null
+        savedState[KEY_DEFERRED_CARDIO_DISTANCE_RUN_ID] = null
         if (currentDay() == run.dayId) {
             savedState[KEY_VIEW_SELECTION] = null
             pinHeldFor = run.dayId.takeIf { advancedTo != it && effectiveDayId.value == it }
@@ -1890,9 +1896,9 @@ class DayViewModel @Inject constructor(
         }
     }
 
-    /** Another steady run enters its total after Stop, before a held receipt can navigate away. */
+    /** Only the run that held this receipt owns entry before navigation; unrelated pending runs keep their receipts. */
     private fun cardioReceiptWaitsForDistance(receipt: CardioRun): Boolean = pendingCardioDistances.value.any { run ->
-        run.runId != receipt.runId && run.showReceipt && run.block.openEnded &&
+        run.runId == deferredCardioDistanceRunId.value && run.runId != receipt.runId && run.showReceipt && run.block.openEnded &&
             run.drafts.any { !it.dismissed && (!it.saved || !it.amended) }
     }
 
@@ -3739,6 +3745,7 @@ class DayViewModel @Inject constructor(
         private const val KEY_CARDIO_DISTANCE_INPUTS = "day_cardio_distance_inputs"
         private const val KEY_CARDIO_DISTANCES = "day_cardio_distances"
         private const val KEY_DEFERRED_CARDIO_RECEIPT = "day_deferred_cardio_receipt"
+        private const val KEY_DEFERRED_CARDIO_DISTANCE_RUN_ID = "day_deferred_cardio_distance_run_id"
         private const val STOP_TIMEOUT_MS = 5_000L
         private const val CARDIO_TICK_MS = 1_000L
 

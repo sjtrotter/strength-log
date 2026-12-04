@@ -1222,6 +1222,30 @@ class DayViewModelCardioExecutionTest {
     }
 
     @Test
+    fun endCardioOnALoneGpsRunWithoutAMeterOpensDistanceEntry() = test {
+        prepareAuthoredCardioDay(time(CardioRole.WORK, 1500))
+        val handle = SavedStateHandle()
+        val vm = readyVm(handle)
+        vm.startCardio()
+        runCurrent()
+        tick(600_000)
+        vm.endCardioBlock()
+        runCurrent()
+        vm.openCardioDistance()
+        runCurrent()
+        assertEquals(OpenSheet.Kind.CARDIO_DISTANCE, vm.uiState.value.openSheet?.kind)
+        finishDistance(vm, "3000")
+        val session = repo.history.cardioSessionsFlow.first().single()
+        val result = repo.history.cardioSetsFor(session.id).single()
+        assertEquals(CardioSetStatus.FINISHED, result.status)
+        assertEquals(600, result.elapsedSeconds)
+        assertEquals(3000, result.metres)
+        assertEquals(DistanceSource.MANUAL, result.distanceSource)
+        assertNotNull(vm.finisher.receipt.value)
+        assertNull(handle.get<CardioRunDistance>("day_cardio_run_distance"))
+    }
+
+    @Test
     fun endCardioOnALoneGpsRunKeepsItsRestoredDistance() = test {
         prepareAuthoredCardioDay(time(CardioRole.WORK, 1500))
         val handle = SavedStateHandle()
@@ -2154,6 +2178,38 @@ class DayViewModelCardioExecutionTest {
     }
 
     @Test
+    fun heldReceiptWaitsForItsStoppedRunsDistanceAcrossParcelRestore() = test {
+        prepareAuthoredCardioDay(time(CardioRole.WORK))
+        val handle = SavedStateHandle()
+        val vm = readyVm(handle)
+        val first = stopFirstRunAndDismissDistance(vm)
+        vm.startCardio()
+        runCurrent()
+        val second = requireNotNull(vm.uiState.value.cardio?.run)
+        finishOldDistance(vm, first)
+        tick(10_000)
+        vm.stopCardio(requireNotNull(vm.uiState.value.cardio?.run).action())
+        runCurrent()
+        assertNull(vm.uiState.value.cardio?.run)
+        assertNull(vm.finisher.receipt.value)
+        vm.setCardioScreenLive(false)
+        vm.viewModelScope.cancel()
+
+        val restored = readyVm(parcelHandle(handle))
+        assertNull(restored.uiState.value.cardio?.run)
+        assertNull(restored.finisher.receipt.value)
+        restored.openCardioDistance()
+        runCurrent()
+        assertEquals(second.action(0), restored.distanceAction())
+        restored.changeCardioDistance("390")
+        restored.saveCardioDistance(restored.distanceAction())
+        runCurrent()
+
+        assertEquals(first.sessionId, restored.finisher.receipt.value?.sessionId)
+        assertEquals(2, repo.history.cardioSessionsFlow.first().size)
+    }
+
+    @Test
     fun heldReceiptAndNewRunSurviveSavedStateParcelUntilNewRunIsEnded() = test {
         prepareAuthoredCardioDay(time(CardioRole.WORK))
         val handle = SavedStateHandle()
@@ -2182,6 +2238,8 @@ class DayViewModelCardioExecutionTest {
         assertFalse(restored.finisher.dismissReceipt())
         restored.endCardioBlock()
         runCurrent()
+        assertNull(restored.finisher.receipt.value)
+        finishDistance(restored, "390")
         assertEquals(first.sessionId, restored.finisher.receipt.value?.sessionId)
         assertEquals(2, repo.history.cardioSessionsFlow.first().size)
     }

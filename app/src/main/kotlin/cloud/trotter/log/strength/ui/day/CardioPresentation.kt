@@ -169,7 +169,7 @@ internal fun CardioSummary(sets: List<CardioSetResult>, seconds: Int, activity: 
         }
         val spoken = if (estimated) stringResource(R.string.cardio_distance_estimated, distanceLine) else distanceLine
         Text(distanceLine, modifier = Modifier.semantics { contentDescription = spoken })
-        if (activity != null && !hasEstimatedDistance && !sessionDistanceEstimated(sets, console)) CardioPace.ofWork(activity, sets, LocalDistanceUnit.current)?.let {
+        if (activity != null && !hasEstimatedDistance) CardioPace.ofWork(activity, sets, LocalDistanceUnit.current)?.let {
             val spoken = spokenPace(it)
             Text(stringResource(R.string.cardio_pace, it.text),
                 modifier = Modifier.semantics { contentDescription = spoken })

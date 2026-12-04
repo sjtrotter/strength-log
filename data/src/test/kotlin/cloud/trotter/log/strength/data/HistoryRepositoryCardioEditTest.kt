@@ -11,16 +11,22 @@ import cloud.trotter.log.strength.data.db.entity.PlanOrigin
 import cloud.trotter.log.strength.data.mapping.toEntity
 import cloud.trotter.log.strength.data.prefs.SettingsStore
 import cloud.trotter.log.strength.data.serialization.CardioBlockJson
+import cloud.trotter.log.strength.data.serialization.ConsoleReadoutJson
 import cloud.trotter.log.strength.domain.cardio.ManualCardio
 import cloud.trotter.log.strength.domain.model.CardioActivity
 import cloud.trotter.log.strength.domain.model.CardioRole
 import cloud.trotter.log.strength.domain.model.CardioSetResult
 import cloud.trotter.log.strength.domain.model.CardioSetSpec
 import cloud.trotter.log.strength.domain.model.CardioSetStatus
+import cloud.trotter.log.strength.domain.model.ConsoleReadout
+import cloud.trotter.log.strength.domain.model.CustomNumber
 import cloud.trotter.log.strength.domain.model.DistanceSource
+import cloud.trotter.log.strength.domain.model.MachineNumber
 import cloud.trotter.log.strength.domain.model.Measure
 import cloud.trotter.log.strength.domain.model.NOTE_MAX_LENGTH
 import cloud.trotter.log.strength.domain.model.ReadingSource
+import cloud.trotter.log.strength.domain.model.sessionDistanceEstimated
+import cloud.trotter.log.strength.domain.model.sessionMetres
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -80,16 +86,26 @@ class HistoryRepositoryCardioEditTest {
         return id
     }
 
-    @Test fun `changing a machine session to a GPS activity clears its console`() = runTest {
-        val id = insert()
+    @Test fun `changing machine intervals to a GPS activity keeps console distance and drops machine numbers`() = runTest {
+        val sets = listOf(ManualCardio.result(300, null), ManualCardio.result(900, null))
+        val id = insert(sets)
         val session = requireNotNull(history.cardioSession(id))
+        val console = ConsoleReadout(planned = true, totalMetres = 3000,
+            numbers = mapOf(MachineNumber.SPEED to 9000.0, MachineNumber.INCLINE to 1.0),
+            custom = listOf(CustomNumber("Calories", 120.0)))
         db.cardioSessionDao().update(session.copy(activity = CardioActivity.TREADMILL_RUN.name,
-            consoleJson = cloud.trotter.log.strength.data.serialization.ConsoleReadoutJson.encode(
-                cloud.trotter.log.strength.domain.model.ConsoleReadout(planned = true))))
-        history.updateCardioSession(id, CardioActivity.ROAD_RUN, 2413, 7100, "Changed")
+            consoleJson = ConsoleReadoutJson.encode(console)))
+        history.updateCardioSession(id, CardioActivity.ROAD_RUN, null, null, "Changed")
         val changed = requireNotNull(history.cardioSession(id))
+        val changedConsole = ConsoleReadoutJson.decode(requireNotNull(changed.consoleJson))
+        val changedSets = history.cardioSetsFor(id)
         assertEquals(CardioActivity.ROAD_RUN.name, changed.activity)
-        assertNull(changed.consoleJson)
+        assertEquals(sets, changedSets)
+        assertEquals(3000, sessionMetres(changedSets, changedConsole))
+        assertEquals(sessionDistanceEstimated(sets, console), sessionDistanceEstimated(changedSets, changedConsole))
+        assertEquals(console.copy(numbers = emptyMap(), custom = emptyList()), changedConsole)
+        assertTrue(changedConsole.numbers.isEmpty())
+        assertTrue(changedConsole.custom.isEmpty())
     }
 
     @Test fun `editing unreadable sprint timing preserves the stored columns`() = runTest {

@@ -113,15 +113,19 @@ fun WearApp(
         if (machineCardio && cardioStartedAtElapsed > 0L && retiredCardioJson == null) {
             restController.disarm()
             val suggestion = snapshot?.cardio
-            if (cardioStartedAtElapsed > 0L && suggestion != null && cardioDayId != null) {
+            val mode = suggestion?.mode
+            if (suggestion != null && mode != null && cardioDayId != null) {
                 val anchors = CardioAnchors(cardioStartedAtWall, cardioStartedAtElapsed, cardioStartedAtBoot, cardioPlanId)
                 val wall = System.currentTimeMillis()
                 val progress = cardioProgress(CardioIntervals.plan(suggestion, suggestion.fiveK ?: false), anchors,
                     SystemClock.elapsedRealtime(), wall, android.provider.Settings.Global.getInt(context.contentResolver, android.provider.Settings.Global.BOOT_COUNT, 0))
-                suggestion.mode?.let { mode ->
-                    buildCardioDelta(cardioDayId, mode, suggestion.hard, suggestion.label, anchors, progress, wall,
-                        retiredMachine = true)?.let { retiredCardioJson = SyncCodec.encodeCardioQueue(listOf(it)) }
-                }
+                buildCardioDelta(cardioDayId, mode, suggestion.hard, suggestion.label, anchors, progress, wall,
+                    retiredMachine = true)?.let { retiredCardioJson = SyncCodec.encodeCardioQueue(listOf(it)) }
+            } else {
+                cardioStartedAtElapsed = 0L
+                cardioStartedAtWall = 0L
+                cardioStartedAtBoot = 0
+                cardioPlanId = null
             }
         }
     }

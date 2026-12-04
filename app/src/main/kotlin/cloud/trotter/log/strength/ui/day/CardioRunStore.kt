@@ -65,4 +65,4 @@ class PrefsCardioRunStore @Inject constructor(
     }
 }
 
-private val CardioRunJson = Json { encodeDefaults = true; ignoreUnknownKeys = true }
+internal val CardioRunJson = Json { encodeDefaults = true; ignoreUnknownKeys = true }

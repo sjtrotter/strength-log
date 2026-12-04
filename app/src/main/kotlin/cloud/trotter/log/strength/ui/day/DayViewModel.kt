@@ -1474,7 +1474,8 @@ class DayViewModel @Inject constructor(
     private fun failConsoleLog(draft: ConsoleLogDraft, collision: Boolean = false) {
         _consoleFailed.value = true
         _consoleCollision.value = collision
-        savedState[KEY_CONSOLE_LOG] = draft.copy(committing = false, startedAt = null, completedAt = null)
+        // A restored draft may already be committed; keep its identity unless a collision is certain.
+        savedState[KEY_CONSOLE_LOG] = if (collision) draft.copy(committing = false, startedAt = null, completedAt = null) else draft
         savedState[KEY_CONSOLE_OPEN] = true
     }
 
@@ -3677,55 +3678,55 @@ class DayViewModel @Inject constructor(
         val plan: PlanEntity? = null,
     )
 
-    private companion object {
-        const val REST_TICK_MS = 250L
-        const val KEY_WARM_UP = "day_warm_up"
-        const val KEY_COOL_DOWN = "day_cool_down"
-        const val KEY_CLOSED_WARM_UP_OWNER = "day_closed_warm_up_owner"
-        const val KEY_CLOSED_COOL_DOWN_OWNER = "day_closed_cool_down_owner"
-        const val KEY_VIEW_DAY = "day_view_override"
-        const val KEY_VIEW_SELECTION = "day_view_selection"
-        const val KEY_SWAP_UNDO = "day_swap_undo"
-        const val KEY_PENDING_START = "day_pending_start_tick"
-        const val KEY_PENDING_START_TIMER = "day_pending_start_timer"
-        const val KEY_PENDING_START_HOLD = "day_pending_start_hold"
-        const val KEY_OPEN_SHEET = "day_open_sheet"
-        const val KEY_SELECTED_PAGE = "selectedPageKey"
-        const val KEY_TIMED_REP_EVENT = "day_timed_rep_event"
-        const val KEY_HOLD = "day_hold"
-        const val KEY_HOLD_PAST_TARGET = "day_hold_past_target"
-        const val KEY_PAST_CARDIO_EFFORT = "day_past_cardio_effort"
-        const val KEY_PAST_CARDIO_START_SET = "day_past_cardio_start_set"
-        const val KEY_PAST_CONSOLE_NUMBERS = "day_past_console_numbers"
-        const val KEY_PAST_CARDIO = "day_past_cardio_draft"
-        const val KEY_PAST_CARDIO_DAY = "day_past_cardio_day"
-        const val KEY_PAST_CARDIO_RECEIPT_ID = "day_past_cardio_receipt_id"
-        const val KEY_CARDIO_GPS_SETS = "day_cardio_gps_sets"
-        const val KEY_GPS_ASK = "day_gps_ask"
-        const val KEY_SPRINT_TIMER = "day_sprint_timer"
-        const val KEY_SPRINT_TIMES = "day_sprint_times"
-        const val KEY_SPRINT_PROTOCOL = "day_sprint_protocol"
-        const val KEY_SPRINT_TIME_DRAFT = "day_sprint_time_draft"
-        const val KEY_MACHINE_BLOCK = "day_machine_block"
-        const val KEY_CONSOLE_LOG = "day_console_log"
-        const val KEY_CONSOLE_OPEN = "day_console_open"
-        const val KEY_CARDIO_RUN = "day_cardio_run"
-        const val KEY_CARDIO_RUN_DISTANCE = "day_cardio_run_distance"
-        const val KEY_CARDIO_READING_INPUTS = "day_cardio_reading_inputs"
-        const val KEY_CARDIO_DISTANCE_INPUTS = "day_cardio_distance_inputs"
-        const val KEY_CARDIO_DISTANCES = "day_cardio_distances"
-        const val KEY_DEFERRED_CARDIO_RECEIPT = "day_deferred_cardio_receipt"
-        const val STOP_TIMEOUT_MS = 5_000L
-        const val CARDIO_TICK_MS = 1_000L
+    internal companion object {
+        private const val REST_TICK_MS = 250L
+        private const val KEY_WARM_UP = "day_warm_up"
+        private const val KEY_COOL_DOWN = "day_cool_down"
+        private const val KEY_CLOSED_WARM_UP_OWNER = "day_closed_warm_up_owner"
+        private const val KEY_CLOSED_COOL_DOWN_OWNER = "day_closed_cool_down_owner"
+        private const val KEY_VIEW_DAY = "day_view_override"
+        internal const val KEY_VIEW_SELECTION = "day_view_selection"
+        private const val KEY_SWAP_UNDO = "day_swap_undo"
+        private const val KEY_PENDING_START = "day_pending_start_tick"
+        private const val KEY_PENDING_START_TIMER = "day_pending_start_timer"
+        private const val KEY_PENDING_START_HOLD = "day_pending_start_hold"
+        private const val KEY_OPEN_SHEET = "day_open_sheet"
+        private const val KEY_SELECTED_PAGE = "selectedPageKey"
+        private const val KEY_TIMED_REP_EVENT = "day_timed_rep_event"
+        private const val KEY_HOLD = "day_hold"
+        private const val KEY_HOLD_PAST_TARGET = "day_hold_past_target"
+        private const val KEY_PAST_CARDIO_EFFORT = "day_past_cardio_effort"
+        private const val KEY_PAST_CARDIO_START_SET = "day_past_cardio_start_set"
+        private const val KEY_PAST_CONSOLE_NUMBERS = "day_past_console_numbers"
+        private const val KEY_PAST_CARDIO = "day_past_cardio_draft"
+        private const val KEY_PAST_CARDIO_DAY = "day_past_cardio_day"
+        private const val KEY_PAST_CARDIO_RECEIPT_ID = "day_past_cardio_receipt_id"
+        private const val KEY_CARDIO_GPS_SETS = "day_cardio_gps_sets"
+        private const val KEY_GPS_ASK = "day_gps_ask"
+        private const val KEY_SPRINT_TIMER = "day_sprint_timer"
+        private const val KEY_SPRINT_TIMES = "day_sprint_times"
+        private const val KEY_SPRINT_PROTOCOL = "day_sprint_protocol"
+        private const val KEY_SPRINT_TIME_DRAFT = "day_sprint_time_draft"
+        internal const val KEY_MACHINE_BLOCK = "day_machine_block"
+        internal const val KEY_CONSOLE_LOG = "day_console_log"
+        private const val KEY_CONSOLE_OPEN = "day_console_open"
+        private const val KEY_CARDIO_RUN = "day_cardio_run"
+        private const val KEY_CARDIO_RUN_DISTANCE = "day_cardio_run_distance"
+        private const val KEY_CARDIO_READING_INPUTS = "day_cardio_reading_inputs"
+        private const val KEY_CARDIO_DISTANCE_INPUTS = "day_cardio_distance_inputs"
+        private const val KEY_CARDIO_DISTANCES = "day_cardio_distances"
+        private const val KEY_DEFERRED_CARDIO_RECEIPT = "day_deferred_cardio_receipt"
+        private const val STOP_TIMEOUT_MS = 5_000L
+        private const val CARDIO_TICK_MS = 1_000L
 
         /** How long a removed set stays undoable. Long enough to notice the row
          *  vanish and reach for it, short enough that the offer is gone before
          *  the next set is logged. */
-        const val UNDO_WINDOW_MS = 5_000L
+        private const val UNDO_WINDOW_MS = 5_000L
 
         /** How many removals one shared window will hold. Five seconds is not
          *  long enough to deliberately stack more than a couple, so this is a
          *  ceiling on a runaway finger, not a feature. */
-        const val UNDO_STACK_LIMIT = 5
+        private const val UNDO_STACK_LIMIT = 5
     }
 }

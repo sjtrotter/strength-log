@@ -227,7 +227,8 @@ class HistoryRepository(
             val updatedConsole = console?.copy(planned = previousConsole?.planned == true, totalMetres = previousConsole?.totalMetres,
                 steps = previousConsole?.steps, stepsEstimated = previousConsole?.stepsEstimated == true)
             cardioSessionDao.update(session.copy(
-                consoleJson = if (activity.isMachine) updatedConsole?.let(ConsoleReadoutJson::encode) ?: session.consoleJson else null,
+                consoleJson = if (activity.isMachine) updatedConsole?.let(ConsoleReadoutJson::encode) ?: session.consoleJson
+                    else previousConsole?.copy(numbers = emptyMap(), custom = emptyList())?.let(ConsoleReadoutJson::encode),
                 activity = activity.name,
                 mode = summary.mode.name,
                 label = summary.label,

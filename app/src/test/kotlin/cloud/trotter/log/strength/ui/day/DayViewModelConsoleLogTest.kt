@@ -310,7 +310,7 @@ class DayViewModelConsoleLogTest {
         assertNull(vm.consoleDraft.value)
     }
 
-    @Test fun `missing day after stamping fails and resets the draft for editing`() = runTest(dispatcher) {
+    @Test fun `missing day after stamping fails and keeps stable stamps for retry`() = runTest(dispatcher) {
         prepare()
         val vm = readyVm()
         val draft = open(vm).copy(effort = "GOOD", note = "keep")
@@ -324,9 +324,53 @@ class DayViewModelConsoleLogTest {
         assertTrue(vm.consoleFailed.value)
         assertFalse(vm.consoleSaving.value)
         assertTrue(vm.consoleOpen.value)
+        val stamped = draft.copy(committing = true, startedAt = now - 1500_000L, completedAt = now)
+        assertEquals(stamped, vm.consoleDraft.value)
+        vm.changeConsoleLog(stamped.copy(note = "editable"))
+        assertEquals(stamped, vm.consoleDraft.value)
+        assertTrue(repo.history.cardioSessionsFlow.first().isEmpty())
+    }
+
+    @Test fun `restoring an invalid committing draft keeps stable stamps`() = runTest(dispatcher) {
+        val plan = prepare()
+        val draft = ConsoleLogDraft.create(plan, "A", block, DistanceUnit.MI)
+            .copy(committing = true, startedAt = now - 1500_000L, completedAt = now)
+        val vm = readyVm(SavedStateHandle(mapOf(DayViewModel.KEY_CONSOLE_LOG to draft)))
+        assertTrue(vm.consoleFailed.value)
+        assertTrue(vm.consoleOpen.value)
         assertEquals(draft, vm.consoleDraft.value)
-        vm.changeConsoleLog(requireNotNull(vm.consoleDraft.value).copy(note = "editable"))
-        assertEquals("editable", vm.consoleDraft.value?.note)
+        assertTrue(repo.history.cardioSessionsFlow.first().isEmpty())
+    }
+
+    @Test fun `restoring a committing draft with a missing day keeps stable stamps`() = runTest(dispatcher) {
+        val plan = prepare()
+        val draft = ConsoleLogDraft.create(plan, "removed", block, DistanceUnit.MI)
+            .copy(effort = "GOOD", committing = true, startedAt = now - 1500_000L, completedAt = now)
+        val vm = readyVm(SavedStateHandle(mapOf(DayViewModel.KEY_CONSOLE_LOG to draft)))
+        assertTrue(vm.consoleFailed.value)
+        assertTrue(vm.consoleOpen.value)
+        assertEquals(draft, vm.consoleDraft.value)
+        assertTrue(repo.history.cardioSessionsFlow.first().isEmpty())
+    }
+
+    @Test fun `restoring a committing draft during another execution keeps stable stamps`() = runTest(dispatcher) {
+        val plan = prepare()
+        val road = block.copy(activity = CardioActivity.ROAD_RUN)
+        repo.replaceProgram(Program(listOf(ProgramDay("A", "Running", "", emptyList(), cardioBlock = road))))
+        val handle = SavedStateHandle()
+        val first = readyVm(handle)
+        first.startCardio()
+        runCurrent()
+        assertTrue(first.executionActive)
+        first.viewModelScope.cancel()
+        val draft = ConsoleLogDraft.create(plan, "A", block, DistanceUnit.MI)
+            .copy(effort = "GOOD", committing = true, startedAt = now - 1500_000L, completedAt = now)
+        handle[DayViewModel.KEY_CONSOLE_LOG] = draft
+        val restored = readyVm(handle)
+        assertTrue(restored.executionActive)
+        assertTrue(restored.consoleFailed.value)
+        assertTrue(restored.consoleOpen.value)
+        assertEquals(draft, restored.consoleDraft.value)
         assertTrue(repo.history.cardioSessionsFlow.first().isEmpty())
     }
 

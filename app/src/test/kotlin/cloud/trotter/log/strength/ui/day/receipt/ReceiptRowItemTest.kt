@@ -29,6 +29,17 @@ import org.robolectric.annotation.Config
 class ReceiptRowItemTest {
     @get:Rule val rule = createComposeRule()
 
+    @Test fun `session console total suppresses the pace from typed work sets`() {
+        val result = CardioSetResult(CardioSetSpec(CardioRole.WORK, Measure.Time(600)),
+            CardioSetStatus.FINISHED, 600, 2000, DistanceSource.MANUAL)
+        val row = ReceiptBuilder.cardio(CardioActivity.TREADMILL_RUN, listOf(result), emptyMap()).single()
+        rule.setContent { AppTheme {
+            CardioReceiptRowItem(row, 0, "console", { 0f }, DistanceUnit.KM, sets = listOf(result),
+                activity = CardioActivity.TREADMILL_RUN, console = cloud.trotter.log.strength.domain.model.ConsoleReadout(totalMetres = 3000))
+        } }
+        rule.onAllNodesWithText("Pace", substring = true, useUnmergedTree = true).assertCountEquals(0)
+    }
+
     @Test fun `estimated row shows about and no pace`() {
         val result = CardioSetResult(CardioSetSpec(CardioRole.WORK, Measure.Time(1500)),
             CardioSetStatus.FINISHED, 1500, 4345, DistanceSource.ESTIMATED, 4345, 1500, ReadingSource.ESTIMATED)

@@ -1,5 +1,9 @@
 package cloud.trotter.log.strength.store
 
+import cloud.trotter.log.strength.ui.day.workoutMachineFixture
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.assertCountEquals
+
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.CompositionLocalProvider
@@ -12,6 +16,7 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.onAllNodes
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onLast
@@ -91,6 +96,24 @@ class WorkoutSetScreenPreviewShotsTest {
     @After fun restoreLocaleAndTimeZone() {
         Locale.setDefault(originalLocale)
         TimeZone.setDefault(originalTimeZone)
+    }
+
+    @Test @Config(qualifiers = "w800dp-h360dp-xxhdpi")
+    fun `landscape steady machine card has no editable field`() {
+        render("machine-steady-landscape.png", workoutMachineFixture())
+        rule.onAllNodes(hasSetTextAction()).assertCountEquals(0)
+        rule.onNodeWithText("Start").assertDoesNotExist()
+        rule.onNodeWithText("Log treadmill run").assertIsDisplayed()
+    }
+
+    @Test @Config(qualifiers = "w800dp-h360dp-xxhdpi")
+    fun `landscape interval machine card has no editable field`() {
+        render("machine-interval-landscape.png", workoutMachineFixture(intervals = true))
+        rule.onAllNodes(hasSetTextAction()).assertCountEquals(0)
+        rule.onNodeWithText("Start").assertDoesNotExist()
+        rule.onNodeWithText("Log treadmill run").assertIsDisplayed()
+        rule.onNodeWithText("1").assertIsDisplayed()
+        rule.onNodeWithText("5").assertIsDisplayed()
     }
 
     @Test fun set() = render("01-set.png", workoutSetSingleFixture())

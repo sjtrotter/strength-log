@@ -43,7 +43,7 @@ data class CardioDistanceDraft(
     fun valid(): Boolean = text.isBlank() || metres() != null
 }
 
-/** Text under the original saved key stays in meters, including restored drafts. */
+/** Retained unchanged so previous releases' bundles restore. Its text is meters; current flows ignore it. */
 @Serializable
 @Parcelize
 data class CardioRunDistance(val runId: String, val position: Int, val text: String) : Parcelable {

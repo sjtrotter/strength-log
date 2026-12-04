@@ -4,29 +4,13 @@ import cloud.trotter.log.strength.domain.diag.DiagLog
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.core.content.FileProvider
 import cloud.trotter.log.strength.BuildConfig
 import cloud.trotter.log.strength.R
 import java.io.File
 
 val LocalDiagLog = staticCompositionLocalOf<DiagLog> { DiagLog.None }
-
-@Composable
-internal fun Modifier.cardioDistanceFocus(): Modifier {
-    val log = LocalDiagLog.current
-    val previous = remember { booleanArrayOf(false) }
-    return onFocusChanged {
-        if (previous[0] != it.isFocused) {
-            previous[0] = it.isFocused
-            log.log("focus", "field" to "cardio_distance", "has" to it.isFocused)
-        }
-    }
-}
 
 internal fun diagnosticShareIntent(context: Context, file: File): Intent {
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)

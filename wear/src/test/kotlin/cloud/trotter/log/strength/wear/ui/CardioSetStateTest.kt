@@ -454,4 +454,54 @@ class CardioSetStateTest {
         assertEquals(DialHoldAction.STOP_CARDIO, running.hold?.action)
         assertNull(old.cardioBlock)
     }
+    @Test fun `machine block never starts`() {
+        listOf("TREADMILL_RUN", "TREADMILL_WALK", "STATIONARY_BIKE", "ELLIPTICAL", "ROWER").forEach { activity ->
+            val machine = block(time, recovery).copy(activity = activity)
+            assertNull(newCardioSetState(snapshot(machine), null, false))
+            assertNull(CardioSetState(9, "A", machine).start(100_000, 10_000, 4).active)
+        }
+    }
+
+    @Test fun `unstarted cached machine block is dropped`() {
+        val machine = run(time, recovery).copy(block = block(time, recovery).copy(activity = "TREADMILL_RUN"))
+        assertNull(machine.reconcile(snapshot(machine.block)))
+        val scope = object : SaverScope { override fun canBeSaved(value: Any) = true }
+        val saved = with(cardioSetStateSaver) { assertNotNull(scope.save(machine)) }
+        assertNull(cardioSetStateSaver.restore(saved))
+        assertNull(machine.reconcile(snapshot(block(time)).copy(planId = 42)))
+    }
+
+    @Test fun `started machine block restored after update finalizes and starts nothing more`() {
+        val original = run(time, recovery, time).start(100_000, 10_000, 4).resume(220_000, 130_000, 4)
+        val previousRelease = original.copy(block = original.block.copy(activity = "TREADMILL_RUN"))
+        val retired = assertNotNull(previousRelease.reconcile(snapshot(previousRelease.block), 230_000, 140_000, 4))
+        assertTrue(retired.complete)
+        assertNull(retired.active)
+        assertNull(retired.deadline(140_000, 230_000, 4))
+        assertEquals(listOf("FINISHED", "SHORTENED", "SKIPPED"), retired.results.map { it.status })
+        assertEquals(listOf(120, 10, 0), retired.results.map { it.elapsedSeconds })
+        assertEquals(retired, retired.resume(900_000, 810_000, 4))
+        assertEquals(retired, retired.start(900_000, 810_000, 4))
+        assertNull(render(retired).arc)
+        assertNull(render(retired).hold)
+    }
+
+    @Test fun `its completed sets still queue`() {
+        val original = run(time, recovery, time).start(100_000, 10_000, 4).resume(220_000, 130_000, 4)
+        val previousRelease = original.copy(block = original.block.copy(activity = "ELLIPTICAL"))
+        val retired = assertNotNull(previousRelease.reconcile(snapshot(previousRelease.block), 230_000, 140_000, 4))
+        val delta = assertNotNull(retired.delta())
+        assertEquals(original.results.first(), delta.sets.first())
+        assertEquals(130, delta.seconds)
+        assertEquals(1, delta.stepsCompleted)
+        assertEquals(100_000L, delta.startedAt)
+        val completeWithUnreadEntry = previousRelease.copy(results = previousRelease.block.sets.map {
+            cloud.trotter.log.strength.domain.sync.WatchCardioSetResult(it, "FINISHED", it.endValue)
+        }, active = null, completedAt = 400_000, entries = listOf(0))
+        val preserved = assertNotNull(completeWithUnreadEntry.reconcile(snapshot(previousRelease.block)))
+        assertEquals(completeWithUnreadEntry.results, preserved.results)
+        assertNotNull(preserved.delta())
+    }
+
+
 }

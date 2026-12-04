@@ -372,7 +372,6 @@ data class CardioCardState(
     val distanceRuns: List<CardioRun> = emptyList(),
     val canAddSet: Boolean = true,
     val finishesDay: Boolean = false,
-    val runDistanceText: String = "",
     val distanceUnit: DistanceUnit = DistanceUnit.MI,
     val loggedActivity: CardioActivity? = null,
     val distanceInputs: List<CardioDistanceInput> = emptyList(),
@@ -385,6 +384,7 @@ data class CardioCardState(
     val sprint: SprintStartUi? = null,
     val sprintRep: SprintRepUi? = null,
     val console: ConsoleReadout? = null,
+    val lastMachineSession: MachineLastTime? = null,
 )
 
 data class SprintStartUi(val dose: SprintDose, val shortenedReps: Int?, val daysSince: Long?, val spacingDays: Int,

@@ -348,6 +348,7 @@ internal fun CardioReceiptRowItem(
     sets: List<CardioSetResult> = emptyList(), sprint: Boolean = false,
     activity: CardioActivity? = null, lastTime: CardioLastTime? = null,
     distanceEstimated: Boolean = false,
+    console: cloud.trotter.log.strength.domain.model.ConsoleReadout? = null,
 ) {
     val resources = LocalContext.current.resources
     val legs = sets.map { CardioLegs.of(it, unit, resources) }
@@ -358,7 +359,7 @@ internal fun CardioReceiptRowItem(
         return
     }
     val hasEstimatedDistance = distanceEstimated || sets.any { it.status != CardioSetStatus.SKIPPED && it.estimatedDistance() }
-    val pace = if (!hasEstimatedDistance && activity != null && row.role == CardioRole.WORK && bestInterval(row) != null) {
+    val pace = if (!hasEstimatedDistance && console?.totalMetres == null && activity != null && row.role == CardioRole.WORK && bestInterval(row) != null) {
         CardioPace.of(activity, row.intervals.mapIndexedNotNull { index, interval ->
             val set = sets.getOrNull(index)
             if (interval.status == CardioSetStatus.SKIPPED || set?.timing != null ||

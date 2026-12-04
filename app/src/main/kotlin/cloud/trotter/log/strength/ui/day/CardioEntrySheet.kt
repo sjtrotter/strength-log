@@ -1,5 +1,6 @@
 package cloud.trotter.log.strength.ui.day
 
+import cloud.trotter.log.strength.domain.model.isMachine
 import cloud.trotter.log.strength.domain.model.estimatedDistance
 import cloud.trotter.log.strength.domain.model.estimatedReading
 import cloud.trotter.log.strength.domain.progression.CardioEffort
@@ -71,7 +72,14 @@ internal fun CardioEntrySheet(
     effort: CardioEffort? = null,
     onEffort: ((CardioEffort?) -> Unit)? = null,
     onDistanceEdited: () -> Unit = {},
+    consoleNumbers: ConsoleNumbersDraft? = null,
+    onConsoleNumbers: (ConsoleNumbersDraft) -> Unit = {},
 ) {
+    val consoleUnit = distanceUnitFor(draft.activity)
+    var localConsoleNumbers by rememberSaveable(draft.activity) {
+        mutableStateOf(ConsoleNumbersDraft.create(draft.activity, consoleUnit))
+    }
+    val numberFields = consoleNumbers ?: localConsoleNumbers
     val currentSaving by rememberUpdatedState(saving)
     var dateOpen by rememberSaveable { mutableStateOf(false) }
     var timeOpen by rememberSaveable { mutableStateOf(false) }
@@ -120,8 +128,9 @@ internal fun CardioEntrySheet(
         footer = {
             if (saveFailed) Text(stringResource(if (collision) R.string.cardio_entry_collision else R.string.cardio_entry_save_failed),
                 color = MaterialTheme.colorScheme.error)
-            if (onEffort != null) CardioEffortRow(effort, { if (!saving) onEffort(it) }, "past-cardio-effort")
-            SheetCommitButton(stringResource(R.string.plans_save), onSave, enabled = !saving && draft.valid(nowMillis(), completedAt) && readingValid,
+            if (onEffort != null) CardioEffortRow(effort, { if (!saving) onEffort(it) }, "past-cardio-effort", console = draft.activity.isMachine)
+            SheetCommitButton(stringResource(R.string.plans_save), onSave, enabled = !saving && draft.valid(nowMillis(), completedAt) && readingValid &&
+                    (!draft.activity.isMachine || ((onEffort == null || effort != null) && numberFields.readout(draft.activity) != null)),
                 cancelLabel = if (saving) null else stringResource(R.string.day_cancel_button), onCancel = onDismiss)
         },
         body = {
@@ -218,6 +227,13 @@ internal fun CardioEntrySheet(
                         color = MaterialTheme.colorScheme.error)
                 }
             }
+            if (draft.activity.isMachine) ConsoleNumberFields(draft.activity,
+                DistanceUnit.forActivity(DistanceUnit.valueOf(numberFields.unitName), draft.activity), numberFields.numbers, numberFields.custom,
+                { numbers, custom ->
+                    val updated = numberFields.copy(numbers = numbers, custom = custom)
+                    if (consoleNumbers == null) localConsoleNumbers = updated
+                    onConsoleNumbers(updated)
+                }, enabled = !saving)
             OutlinedTextField(
                 value = draft.note, onValueChange = { onChange(draft.copy(note = it.take(NOTE_MAX_LENGTH))) },
                 enabled = !saving,

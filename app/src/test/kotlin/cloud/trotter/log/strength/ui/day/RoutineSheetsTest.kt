@@ -30,6 +30,13 @@ class RoutineSheetsTest {
     private fun cool(state: DayUiState = this.state, prefs: RoutinePrefs = RoutinePrefs(), progress: RoutineProgress? = null) =
         RoutineSheets.coolDown(state, prefs, progress)
 
+    @Test fun `cached machine warmup is never offered after the update`() {
+        val only = state.copy(exercises = emptyList(), runId = null, runOpen = false,
+            cardio = cardio.copy(block = block.copy(activity = CardioActivity.TREADMILL_RUN)))
+        val cached = RoutineProgress(RoutineProgress.cardioStartOwner(1, "A"), emptyList(), emptyList(), 1000)
+        assertNull(warm(only, progress = cached))
+    }
+
     @Test fun `unloaded preferences hide lift and cardio routines`() {
         assertNull(RoutineSheets.warmUp(state, null, null))
         val all = state.copy(exercises = listOf(card.copy(rows = listOf(row.copy(done = true)))),

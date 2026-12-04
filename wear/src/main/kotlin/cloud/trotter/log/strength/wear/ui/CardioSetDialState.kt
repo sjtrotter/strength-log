@@ -124,7 +124,7 @@ private fun cardioStatusLabel(status: String): String = when (status) {
 
 private fun cardioMeasure(kind: String, value: Int): String = if (kind == "TIME") cardioSetTime(value) else "$value m"
 
-private fun cardioPrescription(spec: WatchCardioSetSpec): String = cardioMeasure(spec.endKind, spec.endValue) +
+internal fun cardioPrescription(spec: WatchCardioSetSpec): String = cardioMeasure(spec.endKind, spec.endValue) +
     (spec.aimKind?.let { " · aim ${cardioMeasure(it, requireNotNull(spec.aimValue))}" } ?: "")
 
 private fun cardioAimResult(spec: WatchCardioSetSpec, seconds: Int, metres: Int?, status: String): String {

@@ -1,5 +1,6 @@
 package cloud.trotter.log.strength.ui.day
 
+import cloud.trotter.log.strength.domain.model.isMachine
 import android.os.Parcelable
 import cloud.trotter.log.strength.data.prefs.RoutinePrefs
 import cloud.trotter.log.strength.domain.planner.SessionBudget
@@ -32,7 +33,7 @@ internal object RoutineSheets {
         val planId = state.planId
         val dayId = state.viewDayId
         if (planId != null && dayId != null && progress?.owner == RoutineProgress.cardioStartOwner(planId, dayId) &&
-            state.exercises.isEmpty() && state.cardio != null && state.cardio.run == null) {
+            state.exercises.isEmpty() && state.cardio != null && state.cardio.block?.activity?.isMachine != true && state.cardio.run == null) {
             return sheet(progress.owner, state.warmUpMoves, progress, null, warmUp = true, startsCardio = true)
         }
         val runId = state.runId ?: return null

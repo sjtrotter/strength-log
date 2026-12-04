@@ -194,6 +194,7 @@ class HistoryRepository(
         note: String,
         readingAtEnd: Int? = null,
         distanceEdited: Boolean = false,
+        console: cloud.trotter.log.strength.domain.model.ConsoleReadout? = null,
     ) {
         db.withTransaction {
             val session = cardioSessionDao.byId(id) ?: return@withTransaction
@@ -221,7 +222,11 @@ class HistoryRepository(
                     ))
                 }
             }
+            val previousConsole = session.consoleJson?.let(ConsoleReadoutJson::decode)
+            val updatedConsole = console?.copy(planned = previousConsole?.planned == true, totalMetres = previousConsole?.totalMetres,
+                steps = previousConsole?.steps, stepsEstimated = previousConsole?.stepsEstimated == true)
             cardioSessionDao.update(session.copy(
+                consoleJson = updatedConsole?.let(ConsoleReadoutJson::encode) ?: session.consoleJson,
                 activity = activity.name,
                 mode = summary.mode.name,
                 label = summary.label,

@@ -14,7 +14,6 @@ import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.MaterialTheme
-import cloud.trotter.log.strength.diag.cardioDistanceFocus
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -170,7 +169,7 @@ internal fun CardioSummary(sets: List<CardioSetResult>, seconds: Int, activity: 
         }
         val spoken = if (estimated) stringResource(R.string.cardio_distance_estimated, distanceLine) else distanceLine
         Text(distanceLine, modifier = Modifier.semantics { contentDescription = spoken })
-        if (activity != null && !hasEstimatedDistance) CardioPace.ofWork(activity, sets, LocalDistanceUnit.current)?.let {
+        if (activity != null && !hasEstimatedDistance && console?.totalMetres == null) CardioPace.ofWork(activity, sets, LocalDistanceUnit.current)?.let {
             val spoken = spokenPace(it)
             Text(stringResource(R.string.cardio_pace, it.text),
                 modifier = Modifier.semantics { contentDescription = spoken })
@@ -233,7 +232,6 @@ internal fun CardioDistanceSheet(
                 field = stringResource(R.string.sheet_distance_field),
                 partnerName = null,
                 modifier = Modifier.fillMaxWidth(),
-                inputModifier = Modifier.cardioDistanceFocus(),
                 minimum = 0.0,
                 maximum = unit.fromMetres(200_000),
                 decimal = unit != DistanceUnit.M,
@@ -267,8 +265,7 @@ internal fun CardioDistanceSheet(
                     field = label,
                     partnerName = null,
                     modifier = Modifier.fillMaxWidth(),
-                    inputModifier = Modifier.cardioDistanceFocus(),
-                    minimum = 0.0,
+                        minimum = 0.0,
                     maximum = if (distance) unit.wholeHundredthsFromMetres(requireNotNull(awaiting.metres)) /
                         stepHundredths * stepHundredths / 100.0
                         else awaiting.elapsedSeconds.toDouble(),

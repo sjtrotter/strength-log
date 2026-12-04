@@ -25,7 +25,7 @@ import org.robolectric.annotation.Config
 class DiagnosticFocusTest {
     @get:Rule val rule = createComposeRule()
 
-    @Test fun numericInputLogsFocusChangesWithoutRecompositionNoise() {
+    @Test fun numericInputFocusNoLongerLogsRetiredCardioFieldEvents() {
         val log = RecordingDiagLog()
         var value by mutableStateOf(1.0)
         lateinit var focusManager: FocusManager
@@ -37,7 +37,6 @@ class DiagnosticFocusTest {
                         identity = "distance", value = value, label = "Distance", field = "distance",
                         partnerName = null, modifier = Modifier.fillMaxWidth(), minimum = 0.0,
                         step = { 1.0 }, onChange = { value = it },
-                        inputModifier = Modifier.cardioDistanceFocus(),
                     )
                 }
             }
@@ -45,11 +44,10 @@ class DiagnosticFocusTest {
         rule.onNodeWithText("Distance").requestFocus()
         rule.runOnIdle { value = 2.0 }
         rule.onNodeWithText("Distance").requestFocus()
-        rule.runOnIdle { assertEquals(listOf(true), log.events.map { it.fields["has"] }) }
+        rule.runOnIdle { assertEquals(emptyList<Any>(), log.events) }
         rule.runOnIdle { focusManager.clearFocus() }
         rule.runOnIdle {
-            assertEquals(listOf(true, false), log.events.map { it.fields["has"] })
-            assertEquals(setOf("cardio_distance"), log.events.map { it.fields["field"] }.toSet())
+            assertEquals(emptyList<Any>(), log.events)
         }
     }
 }

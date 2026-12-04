@@ -23,6 +23,26 @@ import kotlin.test.assertTrue
  */
 class DialStateTest {
 
+    @Test fun `machine cardio face is read-only`() {
+        val spec = cloud.trotter.log.strength.domain.sync.WatchCardioSetSpec("WORK", "TIME", 1500)
+        val block = cloud.trotter.log.strength.domain.sync.WatchCardioBlock("TREADMILL_RUN", listOf(spec))
+        val snap = snapshot().copy(cardioBlock = block)
+        val inputs = DialInputs(snap, 0, SetPhase.READY, DialFace.OVERVIEW, 0, null)
+        val ready = dialUiState(inputs)
+        assertEquals(DialTap.NONE, ready.tap)
+        assertNull(ready.hold)
+        assertNull(ready.arc)
+        assertTrue(ready.disc.lines.flatMap { it.spans }.any { it.text == "Log on phone" })
+        listOf("TREADMILL", "LOW_IMPACT").forEach { mode ->
+            val legacy = snap.copy(cardioBlock = null, cardio = cloud.trotter.log.strength.domain.model.CardioSuggestion("Plan", "", false, mode = mode))
+            val face = dialUiState(inputs.copy(snapshot = legacy, cardioAnchors = CardioAnchors(100_000, 10_000)))
+            assertEquals(DialTap.NONE, face.tap)
+            assertNull(face.hold)
+            assertNull(face.arc)
+            assertTrue(face.disc.lines.flatMap { it.spans }.any { it.text == "Log on phone" })
+        }
+    }
+
     @Test
     fun `system back descends from every in-session screen and nowhere top-level`() {
         val inSession = DialScreen.entries - setOf(DialScreen.OVERVIEW, DialScreen.DAY_DONE)

@@ -7,12 +7,18 @@ enum class MachineNumber(val bounds: ClosedFloatingPointRange<Double>) {
     CADENCE(0.0..300.0), HEART_RATE(20.0..250.0), SPLIT(60.0..600.0), STEP_RATE(1.0..300.0), FLOORS(0.0..10_000.0);
 
     companion object {
+        fun starters(activity: CardioActivity): List<MachineNumber> = known(activity).take(when {
+            activity == CardioActivity.ELLIPTICAL -> 1
+            activity.isMachine -> 2
+            else -> 0
+        })
+
         /** Starter fields first, followed by the remaining applicable numbers. */
         fun known(activity: CardioActivity): List<MachineNumber> = when (activity) {
             CardioActivity.TREADMILL_RUN, CardioActivity.TREADMILL_WALK -> listOf(SPEED, INCLINE, HEART_RATE)
-            CardioActivity.STATIONARY_BIKE -> listOf(LEVEL, WATTS, CADENCE, SPEED, HEART_RATE)
-            CardioActivity.ELLIPTICAL -> listOf(LEVEL, WATTS, CADENCE, HEART_RATE)
-            CardioActivity.ROWER -> listOf(SPLIT, WATTS, CADENCE, HEART_RATE)
+            CardioActivity.STATIONARY_BIKE -> listOf(LEVEL, CADENCE, SPEED, WATTS, HEART_RATE)
+            CardioActivity.ELLIPTICAL -> listOf(LEVEL, INCLINE, CADENCE, WATTS, HEART_RATE)
+            CardioActivity.ROWER -> listOf(SPLIT, CADENCE, LEVEL, WATTS, HEART_RATE)
             else -> emptyList()
         }
     }

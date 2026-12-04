@@ -51,7 +51,7 @@ object MachineEstimate {
         val (selectedRate, source) = when {
             readingRate != null -> readingRate to Source.READING
             rate != null -> rate to Source.RATE
-            input.steady -> (historyRate(input) ?: return null) to Source.HISTORY
+            input.steady -> (historyRate(input)?.rate ?: return null) to Source.HISTORY
             else -> return null
         }
         return scaled(selectedRate, seconds, source,
@@ -68,10 +68,15 @@ object MachineEstimate {
         return clamped.takeIf { it in 1..200_000 }?.let { Estimate(it, source) }
     }
 
-    private fun historyRate(input: Input): Double? {
+    /** Count for the source line, from the same sample selection as the estimate. */
+    fun historyCount(input: Input): Int = historyRate(input)?.count ?: 0
+
+    private data class HistoryRate(val rate: Double, val count: Int)
+
+    private fun historyRate(input: Input): HistoryRate? {
         val past = input.history.filter { it.seconds > 0 && it.seconds * 3L >= input.plannedSeconds && it.value > 0 }
-        fun mean(rows: List<Past>): Double? = rows.takeLast(3).takeIf { it.isNotEmpty() }
-            ?.map { it.value.toDouble() / it.seconds }?.average()
+        fun mean(rows: List<Past>): HistoryRate? = rows.takeLast(3).takeIf { it.isNotEmpty() }
+            ?.let { selected -> HistoryRate(selected.map { it.value.toDouble() / it.seconds }.average(), selected.size) }
         val level = input.level ?: return mean(past.filter { it.level == null }.ifEmpty { past })
         if (!level.isFinite()) return null
         mean(past.filter { it.level == level })?.let { return it }
@@ -80,7 +85,7 @@ object MachineEstimate {
         if (below != null && above != null) {
             val low = mean(past.filter { it.level == below }) ?: return null
             val high = mean(past.filter { it.level == above }) ?: return null
-            return low + (high - low) * (level - below) / (above - below)
+            return HistoryRate(low.rate + (high.rate - low.rate) * (level - below) / (above - below), low.count + high.count)
         }
         val nearest = below ?: above ?: return null
         return if (kotlin.math.abs(nearest - level) <= 1.0) mean(past.filter { it.level == nearest }) else null

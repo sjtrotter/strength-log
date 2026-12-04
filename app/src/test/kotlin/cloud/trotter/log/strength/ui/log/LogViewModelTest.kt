@@ -724,6 +724,33 @@ class LogViewModelTest {
         return id
     }
 
+    @Test fun `History edits console numbers and keeps planned marker and prescription`() = runVmTest {
+        val id = seedCardio()
+        val original = requireNotNull(db.cardioSessionDao().byId(id))
+        val console = cloud.trotter.log.strength.domain.model.ConsoleReadout(planned = true,
+            numbers = mapOf(cloud.trotter.log.strength.domain.model.MachineNumber.LEVEL to 8.0))
+        db.cardioSessionDao().update(original.copy(activity = CardioActivity.ELLIPTICAL.name,
+            consoleJson = cloud.trotter.log.strength.data.serialization.ConsoleReadoutJson.encode(console)))
+        val vm = newViewModel()
+        val collect = launch { vm.uiState.collect {} }
+        advanceUntilIdle()
+        vm.editCardio(id)
+        advanceUntilIdle()
+        val numbers = requireNotNull(vm.cardioEditNumbers.value)
+        assertEquals("8", numbers.numbers.single().text)
+        vm.changeCardioEditNumbers(numbers.copy(numbers = listOf(cloud.trotter.log.strength.ui.day.NumberDraft("LEVEL", "9")),
+            custom = listOf(cloud.trotter.log.strength.ui.day.CustomDraft("Calories", "120"))))
+        vm.saveCardioEdit()
+        advanceUntilIdle()
+        val saved = cloud.trotter.log.strength.data.serialization.ConsoleReadoutJson.decode(requireNotNull(repo.history.cardioSession(id)?.consoleJson))
+        assertTrue(saved.planned)
+        assertEquals(9.0, saved.numbers[cloud.trotter.log.strength.domain.model.MachineNumber.LEVEL])
+        assertEquals("Calories", saved.custom.single().name)
+        assertEquals(ManualCardio.result(2413, 7100).spec, repo.history.cardioSetsFor(id).single().spec)
+        assertNull(vm.uiState.value.cardioEdit)
+        collect.cancel()
+    }
+
     @Test
     fun `edit opens a prefilled draft and save writes it`() = runVmTest {
         val id = seedCardio()

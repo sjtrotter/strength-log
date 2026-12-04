@@ -142,6 +142,20 @@ data class CardioExecution(
             metres = if (gps == null) target.metres else null, gps = gps, autoStart = true)
     }
 
+    /** Retire execution from a release that timed machines, without reconciling or starting another set. */
+    fun retireMachine(now: Clocks): CardioExecution {
+        var next = this
+        if (next.running && !next.complete) {
+            val end = next.block.sets[next.position].end as? Measure.Time
+            val elapsed = next.elapsedSeconds(now)
+            val reached = end != null && elapsed >= end.seconds
+            next = next.finishStep(if (reached) CardioSetStatus.FINISHED else CardioSetStatus.SHORTENED,
+                if (reached) requireNotNull(end).seconds else elapsed, now, requestDistance = false)
+        }
+        while (!next.complete) next = next.finishStep(CardioSetStatus.SKIPPED, 0, now, requestDistance = false)
+        return next.copy(anchor = null, distanceEntries = emptyList())
+    }
+
     fun enterDistance(position: Int, metres: Int?): CardioExecution = copy(
         results = results.mapIndexed { index, result ->
             if (index == position) result.copy(metres = metres, distanceSource = metres?.let { DistanceSource.MANUAL })

@@ -235,24 +235,31 @@ class DayViewModelGpsTest {
         assertEquals(1, foreground.stops)
     }
 
-    @Test fun `indoor cardio never starts the tracker and still asks for distance`() = test {
+    @Test fun `indoor cardio opens a console log without starting the tracker`() = test {
         prepareBlock(time(1800), activity = CardioActivity.TREADMILL_RUN)
         val vm = readyVm()
-        vm.startCardio()
+        vm.requestCardioStart()
         runCurrent()
         tick(200_000)
-        vm.stopCardio(vm.run().action())
-        runCurrent()
         assertEquals(0, foreground.starts)
-        assertTrue(vm.uiState.value.cardio!!.distanceRuns.single().drafts.isNotEmpty())
+        assertNull(vm.uiState.value.cardio?.run)
+        assertTrue(vm.uiState.value.cardio!!.distanceRuns.isEmpty())
+        assertTrue(vm.consoleOpen.value)
+        assertEquals(CardioActivity.TREADMILL_RUN, vm.consoleDraft.value?.block?.activity)
+        assertNull(alarm.deadline)
+        assertTrue(repo.history.cardioSessionsFlow.first().isEmpty())
     }
 
-    @Test fun `a disabled GPS setting never starts tracking`() = test {
+    @Test fun `a road run with GPS disabled never starts tracking and still asks for distance`() = test {
         prepareBlock(time(1800))
         settings.setGpsDistance(false)
         val vm = readyVm()
         begin(vm, false)
         assertEquals(0, foreground.starts)
+        tick(200_000)
+        vm.stopCardio(vm.run().action())
+        runCurrent()
+        assertTrue(vm.uiState.value.cardio!!.distanceRuns.single().drafts.isNotEmpty())
     }
 
     @Test fun `unavailable GPS leaves the enabled setting stored and uses typed distance without asking`() = test {
@@ -749,14 +756,33 @@ class DayViewModelGpsTest {
         assertFalse(alarm.quiet)
     }
 
-    @Test fun `an indoor timed boundary stays armed with the screen off`() = test {
+    @Test fun `an indoor console log has no timed boundary with the screen off`() = test {
         prepareBlock(time(60), time(60), activity = CardioActivity.TREADMILL_RUN)
+        val vm = readyVm()
+        begin(vm, false)
+        vm.setCardioScreenLive(false)
+        tick(120_000)
+        alarm.fire()
+        runCurrent()
+        assertNull(alarm.deadline)
+        assertEquals(0, alarm.buzzes)
+        assertEquals(0, foreground.starts)
+        assertNull(vm.uiState.value.cardio?.run)
+        assertTrue(vm.consoleOpen.value)
+        assertEquals(CardioActivity.TREADMILL_RUN, vm.consoleDraft.value?.block?.activity)
+        assertTrue(repo.history.cardioSessionsFlow.first().isEmpty())
+    }
+
+    @Test fun `a road timed boundary stays armed with GPS disabled and the screen off`() = test {
+        prepareBlock(time(60), time(60), activity = CardioActivity.ROAD_RUN)
+        settings.setGpsDistance(false)
         val vm = readyVm()
         begin(vm, false)
         val startElapsed = clock.elapsed
         vm.setCardioScreenLive(false)
         assertEquals(startElapsed + 60_000, alarm.deadline)
         assertFalse(alarm.quiet)
+        assertEquals(0, foreground.starts)
     }
 
     @Test fun `a distance end buzzes once and Reached does not buzz again`() = test {

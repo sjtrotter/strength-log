@@ -43,7 +43,7 @@ data class CardioDistanceDraft(
     fun valid(): Boolean = text.isBlank() || metres() != null
 }
 
-/** Retained unchanged so previous releases' bundles restore. Its text is meters; current flows ignore it. */
+/** Retained unchanged for previous releases' bundles. GPS runs consume the restored text in meters at Stop. */
 @Serializable
 @Parcelize
 data class CardioRunDistance(val runId: String, val position: Int, val text: String) : Parcelable {

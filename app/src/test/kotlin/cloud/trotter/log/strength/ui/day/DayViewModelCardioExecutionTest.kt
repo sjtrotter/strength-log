@@ -861,19 +861,19 @@ class DayViewModelCardioExecutionTest {
         runCurrent()
 
         val session = repo.history.cardioSessionsFlow.first().single()
-        assertNull(repo.history.cardioSetsFor(session.id).single().metres)
+        assertEquals(meters, repo.history.cardioSetsFor(session.id).single().metres)
         assertTrue(restored.uiState.value.cardio!!.distanceRuns.isEmpty())
     }
 
-    @Test fun legacyHundredMeterRunDraftLoadsButRetiredLiveDistanceIsIgnored() = test {
+    @Test fun legacyHundredMeterRunDraftKeepsItsDistance() = test {
         restoreLegacyRunDistanceAndStop(100)
     }
 
-    @Test fun legacyFiveThousandMeterRunDraftLoadsButRetiredLiveDistanceIsIgnored() = test {
+    @Test fun legacyFiveThousandMeterRunDraftKeepsItsDistance() = test {
         restoreLegacyRunDistanceAndStop(5000)
     }
 
-    @Test fun legacyRideAboveEntryLimitLoadsButRetiredLiveDistanceIsIgnored() = test {
+    @Test fun legacyRideAboveEntryLimitKeepsItsDistance() = test {
         restoreLegacyRunDistanceAndStop(250_000, CardioActivity.OUTDOOR_RIDE)
     }
 
@@ -1222,19 +1222,18 @@ class DayViewModelCardioExecutionTest {
     }
 
     @Test
-    fun endCardioOnALoneGpsRunWithoutAMeterOpensDistanceEntry() = test {
+    fun endCardioOnALoneGpsRunKeepsItsRestoredDistance() = test {
         prepareAuthoredCardioDay(time(CardioRole.WORK, 1500))
         val handle = SavedStateHandle()
         val vm = readyVm(handle)
         vm.startCardio()
         runCurrent()
         tick(600_000)
+        val run = requireNotNull(vm.uiState.value.cardio?.run)
+        handle["day_cardio_run_distance"] = CardioRunDistance(run.runId, run.position, "3000")
         vm.endCardioBlock()
         runCurrent()
-        vm.openCardioDistance()
-        runCurrent()
-        assertEquals(OpenSheet.Kind.CARDIO_DISTANCE, vm.uiState.value.openSheet?.kind)
-        finishDistance(vm, "3000")
+        assertNull(vm.uiState.value.openSheet)
         val session = repo.history.cardioSessionsFlow.first().single()
         val result = repo.history.cardioSetsFor(session.id).single()
         assertEquals(CardioSetStatus.FINISHED, result.status)
@@ -2127,6 +2126,31 @@ class DayViewModelCardioExecutionTest {
         assertTrue(vm.finisher.dismissReceipt())
         runCurrent()
         assertNull(vm.finisher.receipt.value)
+    }
+
+    @Test
+    fun heldReceiptReleasesWhenTheNewSteadyRunsDistanceEntryIsDismissed() = test {
+        prepareAuthoredCardioDay(time(CardioRole.WORK))
+        val vm = readyVm()
+        val first = stopFirstRunAndDismissDistance(vm)
+        vm.startCardio()
+        runCurrent()
+        finishOldDistance(vm, first)
+        tick(10_000)
+        vm.stopCardio(requireNotNull(vm.uiState.value.cardio?.run).action())
+        runCurrent()
+
+        assertNull(vm.uiState.value.cardio?.run)
+        assertFalse(vm.executionActive)
+        assertNull(vm.finisher.receipt.value)
+        assertEquals(2, repo.history.cardioSessionsFlow.first().size)
+        vm.openCardioDistance()
+        runCurrent()
+        assertEquals(OpenSheet.Kind.CARDIO_DISTANCE, vm.uiState.value.openSheet?.kind)
+        vm.closeSheet()
+        runCurrent()
+
+        assertEquals(first.sessionId, vm.finisher.receipt.value?.sessionId)
     }
 
     @Test

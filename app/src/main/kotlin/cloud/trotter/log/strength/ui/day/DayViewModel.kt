@@ -767,7 +767,9 @@ class DayViewModel @Inject constructor(
         }
         viewModelScope.launch {
             combine(cardioRun, timedRepEvent, holdEvent, deferredCardioReceipt) { run, reps, hold, receipt ->
-                run == null && reps == null && hold == null && receipt != null
+                receipt?.takeIf { run == null && reps == null && hold == null }
+            }.combine(pendingCardioDistances) { receipt, _ ->
+                receipt != null && !cardioReceiptWaitsForDistance(receipt)
             }.distinctUntilChanged().collect { ready ->
                 if (ready) mutationLock.withLock { showDeferredCardioReceipt() }
             }
@@ -983,7 +985,7 @@ class DayViewModel @Inject constructor(
     private fun persistCardioRun() {
         val run = cardioRun.value ?: return
         cardioRunStore.save(StoredCardioRun(cardioClock.wallMillis(), run, gpsSetsFor(run), sprintTimesFor(run),
-            readingInputs.value.filter { it.runId == run.runId }))
+            readingInputs.value.filter { it.runId == run.runId }, legacyRunDistanceFor(run)))
     }
 
     private fun watchCardioDistance(run: CardioRun) {
@@ -1078,6 +1080,11 @@ class DayViewModel @Inject constructor(
     private fun CardioRun.matches(action: CardioSetAction): Boolean =
         runId == action.runId && dayId == action.dayId && position == action.setIndex
 
+    private fun legacyRunDistanceFor(run: CardioRun): CardioRunDistance? =
+        savedState.get<CardioRunDistance>(KEY_CARDIO_RUN_DISTANCE)?.takeIf {
+            run.block.activity.usesGps && it.runId == run.runId && it.position == run.position
+        }
+
     private fun distanceUnitFor(run: CardioRun): DistanceUnit =
         DistanceUnit.forActivity(distanceUnit.value, run.block.activity)
 
@@ -1105,10 +1112,17 @@ class DayViewModel @Inject constructor(
         cardioAlarm.cancel().also { logCardioAlarm(false) }
         cardioAlertAnchor = null
         val finished = if (run.block.openEnded) {
+            val metres = legacyRunDistanceFor(run)?.metres()
+            val elapsed = cardioElapsedSeconds(run)
+            val passedEnd = FinishedRule.awaitsReading(CardioSetResult(run.block.sets[run.position], CardioSetStatus.FINISHED, elapsed))
             stepCardio(run) { exec, meter ->
-                exec.finishStep(CardioSetStatus.FINISHED, cardioElapsedSeconds(run), cardioClock.clocks(), requestDistance = true,
+                exec.finishStep(CardioSetStatus.FINISHED, elapsed, cardioClock.clocks(), metres = metres,
+                    requestDistance = metres == null || passedEnd,
                     gps = meter?.let { exec.measure(it, cardioClock.clocks()) })
             }
+                .let { done -> if (metres == null) done else done.copy(drafts = done.drafts.map {
+                    if (it.position == run.position) it.copy(text = metres.toString()) else it
+                }) }
         } else stepCardio(run) { exec, meter ->
             exec.finishStep(CardioSetStatus.SHORTENED, cardioElapsedSeconds(run), cardioClock.clocks(),
                 gps = meter?.let { exec.measure(it, cardioClock.clocks()) })
@@ -1246,7 +1260,7 @@ class DayViewModel @Inject constructor(
             ended = stepCardio(active) { exec, meter ->
                 exec.finishStep(if (active.block.openEnded) CardioSetStatus.FINISHED else CardioSetStatus.SHORTENED,
                     cardioElapsedSeconds(active), cardioClock.clocks(),
-                    metres = null, requestDistance = active.block.openEnded && active.block.activity.usesGps && meter == null,
+                    metres = legacyRunDistanceFor(active)?.metres().takeIf { active.block.openEnded }, requestDistance = false,
                     gps = meter?.let { exec.measure(it, cardioClock.clocks()) })
             }
         }
@@ -1843,6 +1857,7 @@ class DayViewModel @Inject constructor(
     private suspend fun showDeferredCardioReceipt() {
         if (executionActive) return
         val run = deferredCardioReceipt.value ?: return
+        if (cardioReceiptWaitsForDistance(run)) return
         val coolDownMoves = if (run.finishesDay) {
             val day = repo.observeDay(run.planId, run.dayId).first()
             Routines.coolDown(routineExercises(day), run.block, day.equipment)
@@ -1858,7 +1873,7 @@ class DayViewModel @Inject constructor(
             null
         }
         val session = historyRepository.cardioSession(sessionId)
-        if (executionActive) return
+        if (executionActive || cardioReceiptWaitsForDistance(run)) return
         finisher.showCardio(run, standing?.let { CardioBests.bests(run.block.activity, it.map(SavedCardioStanding::toDomain)) }, session)
         if (executionActive) return
         if (run.finishesDay && routinePrefs.value?.coolDown == true) {
@@ -1873,6 +1888,12 @@ class DayViewModel @Inject constructor(
             savedState[KEY_SELECTED_PAGE] = null
             closeSheet()
         }
+    }
+
+    /** Another steady run enters its total after Stop, before a held receipt can navigate away. */
+    private fun cardioReceiptWaitsForDistance(receipt: CardioRun): Boolean = pendingCardioDistances.value.any { run ->
+        run.runId != receipt.runId && run.showReceipt && run.block.openEnded &&
+            run.drafts.any { !it.dismissed && (!it.saved || !it.amended) }
     }
 
     /** Screen lifecycle controls presentation and GPS warm-up. A running set keeps
@@ -3307,6 +3328,7 @@ class DayViewModel @Inject constructor(
         savedState[KEY_SPRINT_TIMES] = ArrayList(sprintTimes.value.filterNot { it.runId == run.runId } + stored.sprintTimes)
         savedState[KEY_CARDIO_READING_INPUTS] =
             ArrayList(readingInputs.value.filterNot { it.runId == run.runId } + stored.readingInputs)
+        if (run.block.activity.usesGps) savedState[KEY_CARDIO_RUN_DISTANCE] = stored.runDistance
         savedState[KEY_CARDIO_RUN] = run
         diagLog.log("cardio_restore")
         if (cardioScreenLive && run.running && run.block.activity.usesGps && gpsEnabled.value && gps.meter(run.runId) == null) {
@@ -3538,6 +3560,7 @@ class DayViewModel @Inject constructor(
         savedState[KEY_SPRINT_PROTOCOL] = null
         savedState[KEY_SPRINT_TIME_DRAFT] = null
         savedState[KEY_CARDIO_RUN] = null
+        savedState[KEY_CARDIO_RUN_DISTANCE] = null
         if (!keepDistanceSheet && openSheet.value?.kind in listOf(OpenSheet.Kind.CARDIO_DISTANCE, OpenSheet.Kind.CARDIO_SETS)) {
             savedState[KEY_OPEN_SHEET] = null
         }

@@ -17,7 +17,7 @@ data class StoredCardioRun(
     val gpsSets: List<CardioGpsSet> = emptyList(),
     val sprintTimes: List<CardioSprintTime> = emptyList(),
     val readingInputs: List<CardioReadingInput> = emptyList(),
-    /** Retained for decoding previous releases; current flows ignore the value. */
+    /** Retained for previous releases' GPS drafts until their run ends; machines ignore the value. */
     val runDistance: CardioRunDistance? = null,
 )
 

@@ -43,6 +43,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import cloud.trotter.log.strength.data.serialization.ConsoleReadoutJson
+import cloud.trotter.log.strength.domain.model.ConsoleReadout
+import cloud.trotter.log.strength.domain.model.DistanceSource
+import cloud.trotter.log.strength.domain.model.ReadingSource
 
 /**
  * [ShareCardService] end to end (docs/briefs/session-share.md §3): a real
@@ -236,8 +240,8 @@ class ShareCardServiceTest {
         val workout = session("A").copy(planId = 1)
         val cardio = cardioSession(workout.completedAt)
         val estimated = ManualCardio.result(1500, 5000).copy(
-            distanceSource = cloud.trotter.log.strength.domain.model.DistanceSource.ESTIMATED,
-            readingSource = cloud.trotter.log.strength.domain.model.ReadingSource.ESTIMATED)
+            distanceSource = DistanceSource.ESTIMATED,
+            readingSource = ReadingSource.ESTIMATED)
         repo.importSessionHistory(listOf(ImportedSession(workout, listOf(set()))), newCustomExercises = emptyList(),
             cardioSessions = listOf(ImportedCardioSession(cardio, listOf(estimated))))
         val id = db.sessionDao().allSessions().single().id
@@ -249,8 +253,8 @@ class ShareCardServiceTest {
         settings.setDistanceUnit(DistanceUnit.KM)
         val workout = session("A").copy(planId = 1)
         val cardio = cardioSession(workout.completedAt).copy(consoleJson =
-            cloud.trotter.log.strength.data.serialization.ConsoleReadoutJson.encode(
-                cloud.trotter.log.strength.domain.model.ConsoleReadout(planned = true, totalMetres = 5000)))
+            ConsoleReadoutJson.encode(
+                ConsoleReadout(planned = true, totalMetres = 5000)))
         repo.importSessionHistory(listOf(ImportedSession(workout, listOf(set()))), newCustomExercises = emptyList(),
             cardioSessions = listOf(ImportedCardioSession(cardio,
                 listOf(ManualCardio.result(600, 2000), ManualCardio.result(900, null)))))

@@ -28,6 +28,8 @@ import cloud.trotter.log.strength.ui.day.DayScreenBuilder
 import java.time.Instant
 import java.time.ZoneId
 import kotlinx.parcelize.Parcelize
+import cloud.trotter.log.strength.data.serialization.ConsoleReadoutJson
+import cloud.trotter.log.strength.domain.model.ConsoleReadout
 
 @Parcelize
 data class ReceiptProgress(val sessionId: Long?, val cardioSessionId: Long?, val planId: Long?, val dayId: String,
@@ -65,7 +67,7 @@ data class ReceiptProgressState(
     val runLadder: Boolean = false,
     val replan: ReceiptReplan? = null,
     val cardioLastTimes: List<CardioLastTime?> = emptyList(),
-    val console: cloud.trotter.log.strength.domain.model.ConsoleReadout? = null,
+    val console: ConsoleReadout? = null,
     val cardioResults: List<CardioSetResult> = emptyList(),
 ) {
     val whyVisible: Boolean get() = lifts.isNotEmpty() || lightRemaining > 0 || lightEnded || cardioNext is CardioNextTime.Offer ||
@@ -99,7 +101,7 @@ internal object ReceiptProgressBuilder {
                 .maxWithOrNull(compareBy({ it.completedAt }, { it.id }))
         val results = entry?.id?.let { history.cardioSetsFor(it) }.orEmpty()
         val cardioSets = ReceiptBuilder.cardioGroups(results).map { it.sets }
-        val console = entry?.consoleJson?.let(cloud.trotter.log.strength.data.serialization.ConsoleReadoutJson::decode)
+        val console = entry?.consoleJson?.let(ConsoleReadoutJson::decode)
         val activity = entry?.resolvedActivity()
         val cardioLastTimes = if (entry != null && activity != null) {
             val previous = cardio.filter { session ->

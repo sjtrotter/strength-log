@@ -8,6 +8,8 @@ import cloud.trotter.log.strength.domain.model.Measure
 import cloud.trotter.log.strength.domain.progression.FinishedRule
 import cloud.trotter.log.strength.domain.model.PlanGoal
 import cloud.trotter.log.strength.domain.model.SprintAttempt
+import cloud.trotter.log.strength.domain.model.estimatedDistance
+import cloud.trotter.log.strength.domain.model.estimatedReading
 
 object GoalProgress {
     /**
@@ -25,6 +27,7 @@ object GoalProgress {
             val work = results.filter { it.spec.role == CardioRole.WORK }.singleOrNull()
                 ?: return@mapNotNull null
             if (work.timing != null) return@mapNotNull null
+            if (work.estimatedReading() || (work.estimatedDistance() && work.readingSource == null)) return@mapNotNull null
             val atEnd = FinishedRule.finished(work)
             val metres = (if (atEnd != null) work.metresAtEnd else work.metres)
                 ?: (work.spec.end as? Measure.Distance)?.metres ?: return@mapNotNull null

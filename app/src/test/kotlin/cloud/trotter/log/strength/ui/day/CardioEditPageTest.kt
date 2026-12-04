@@ -8,6 +8,7 @@ import cloud.trotter.log.strength.domain.model.CardioSetResult
 import cloud.trotter.log.strength.domain.model.CardioSetStatus
 import cloud.trotter.log.strength.domain.model.DistanceSource
 import cloud.trotter.log.strength.domain.model.ReadingSource
+import cloud.trotter.log.strength.data.CardioEdit
 import cloud.trotter.log.strength.ui.log.CardioEditGps
 import cloud.trotter.log.strength.ui.components.LocalDistanceUnit
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -143,6 +144,32 @@ class CardioEditPageTest {
         rule.onNodeWithText("Distance (m)").performScrollTo()
         rule.onNodeWithText("Distance (m)").performTextReplacement("3650")
         rule.onAllNodesWithText("Estimated").assertCountEquals(1)
+    }
+
+    @Test fun `at the prescribed time final distance saves as the at goal reading`() {
+        val now = 1800000000000L
+        val row = CardioSetResult(CardioSetSpec(CardioRole.WORK, Measure.Time(1500)), CardioSetStatus.FINISHED,
+            1500, 3650, DistanceSource.ESTIMATED, 3650, 1500, ReadingSource.ESTIMATED)
+        val draft = mutableStateOf(CardioEntryDraft(CardioActivity.TREADMILL_RUN, now - 2000000, 1500, "3650"))
+        val distanceEdited = mutableStateOf(false)
+        var saved: CardioSetResult? = null
+        rule.setContent { CompositionLocalProvider(LocalDistanceUnit provides DistanceUnit.M) { AppTheme {
+            CardioEntrySheet(draft.value, "Edit cardio", { now }, { draft.value = it }, {
+                saved = CardioEdit.apply(row, draft.value.seconds, draft.value.metres, null,
+                    prescribed = true, distanceEdited = distanceEdited.value)
+            }, {}, startEditable = false,
+                gps = CardioEditGps(row, prescribed = true, distanceEdited = distanceEdited.value),
+                onDistanceEdited = { distanceEdited.value = true })
+        } } }
+        rule.onNodeWithText("Distance at 25:00").assertDoesNotExist()
+        rule.onNodeWithText("Distance (m)").performScrollTo()
+        rule.onNodeWithText("Distance (m)").performTextReplacement("4000")
+        rule.onNodeWithText("Distance at 25:00").assertDoesNotExist()
+        rule.onNodeWithText("Save").performClick()
+        rule.runOnIdle {
+            assertEquals(row.copy(metres = 4000, distanceSource = DistanceSource.MANUAL,
+                metresAtEnd = 4000, readingSource = ReadingSource.TYPED), saved)
+        }
     }
 
 }

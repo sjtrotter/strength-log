@@ -2,7 +2,6 @@ package cloud.trotter.log.strength.ui.day
 
 import cloud.trotter.log.strength.domain.model.estimatedDistance
 import cloud.trotter.log.strength.domain.model.estimatedReading
-
 import cloud.trotter.log.strength.domain.progression.CardioEffort
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -96,11 +95,13 @@ internal fun CardioEntrySheet(
     }
     val preview = gps?.let { CardioEdit.apply(it.row, draft.seconds, draft.metres, null, prescribed = it.prescribed, distanceEdited = it.distanceEdited) }
     val previewContext = if (preview != null && gps != null && (gps.prescribed || gps.row.estimatedReading())) CardioEditGps(preview, gps.prescribed, gps.distanceEdited) else gps
+    val readingShown = previewContext?.readingShown == true &&
+        !(gps?.prescribed == true && (gps.row.spec.end as? Measure.Time)?.seconds == draft.seconds)
     val readingText = reading?.takeIf { it.unit == unit || gps?.row?.spec?.end is Measure.Distance }?.text ?: previewContext?.readingText(unit).orEmpty()
     val unchangedReading = reading == null || (gps?.row?.estimatedReading() != true && readingText == gps?.readingText(unit))
     val readingValue = if (unchangedReading || readingText.isBlank() || gps == null) null
         else CardioReadingEntry.value(gps.row.spec.end, readingText, unit)
-    val readingValid = gps == null || previewContext?.readingShown != true ||
+    val readingValid = gps == null || !readingShown ||
         ((unchangedReading || readingText.isBlank() || readingValue != null) && CardioEdit.apply(gps.row, draft.seconds, draft.metres, readingValue, prescribed = gps.prescribed, distanceEdited = gps.distanceEdited) != null)
     val zone = ZoneId.systemDefault()
     val start = Instant.ofEpochMilli(draft.startedAt).atZone(zone)
@@ -188,7 +189,7 @@ internal fun CardioEntrySheet(
                     Text(stringResource(R.string.cardio_estimated), style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                if (gps != null && previewContext?.readingShown == true) {
+                if (gps != null && readingShown) {
                     val end = gps.row.spec.end
                     val distance = end is Measure.Time
                     val label = stringResource(if (distance) R.string.cardio_reading_distance_at else R.string.cardio_reading_time_at,

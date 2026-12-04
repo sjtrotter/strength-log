@@ -24,6 +24,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import cloud.trotter.log.strength.ui.day.estimatedDistanceText
 
 @Composable
 internal fun receiptMeta(completedAt: Long, minutes: Int?): String {
@@ -214,7 +215,7 @@ internal fun bestInterval(row: CardioReceiptRow): CardioInterval? {
 
 @Composable
 internal fun visibleDistance(metres: Int, unit: DistanceUnit, estimated: Boolean = false): String =
-    if (estimated) stringResource(R.string.cardio_distance_about, cloud.trotter.log.strength.ui.day.estimatedDistanceText(metres, unit))
+    if (estimated) stringResource(R.string.cardio_distance_about, estimatedDistanceText(metres, unit))
     else unit.format(metres)
 
 @Composable

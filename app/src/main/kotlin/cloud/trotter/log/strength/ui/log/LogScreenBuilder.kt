@@ -20,6 +20,8 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import cloud.trotter.log.strength.ui.text.UiText
+import cloud.trotter.log.strength.data.serialization.ConsoleReadoutJson
+import cloud.trotter.log.strength.domain.model.CardioSetResult
 
 /**
  * The pure History Log decision logic: list-row and expanded-session
@@ -65,7 +67,7 @@ object LogScreenBuilder {
 
     fun cardioItem(
         session: CardioSessionEntity,
-        sets: List<cloud.trotter.log.strength.domain.model.CardioSetResult> = emptyList(),
+        sets: List<CardioSetResult> = emptyList(),
     ): SessionListItem {
         val duration = ClockText.minutesSeconds(session.seconds)
         return SessionListItem(
@@ -83,7 +85,7 @@ object LogScreenBuilder {
             cardioSemantics = session.label,
             cardioDuration = duration,
             cardioSets = sets,
-            console = session.consoleJson?.let(cloud.trotter.log.strength.data.serialization.ConsoleReadoutJson::decode),
+            console = session.consoleJson?.let(ConsoleReadoutJson::decode),
             note = session.note,
             activity = CardioActivity.entries.firstOrNull { it.name == session.activity },
             cardioSeconds = if (sets.isEmpty()) 0 else session.seconds,

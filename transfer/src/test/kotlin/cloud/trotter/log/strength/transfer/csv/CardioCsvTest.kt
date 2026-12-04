@@ -17,6 +17,8 @@ import cloud.trotter.log.strength.domain.model.CardioSetStatus
 import cloud.trotter.log.strength.domain.model.CardioSuggestion
 import cloud.trotter.log.strength.domain.model.DistanceSource
 import cloud.trotter.log.strength.domain.model.Measure
+import cloud.trotter.log.strength.domain.model.PlanGoal
+import cloud.trotter.log.strength.domain.records.GoalProgress
 import java.time.ZoneOffset
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -414,9 +416,16 @@ class CardioCsvTest {
             assertEquals(seconds, parsed.seconds)
             assertTrue(parsed.startedAt < parsed.completedAt)
         }
+        val longerSets = listOf(CardioSetResult(spec, CardioSetStatus.FINISHED, 120))
+        for (duration in listOf(0, 30)) {
+            val parsed = preview(exportSets(longerSets, seconds = duration)).cardioSessions.single()
+            assertEquals(duration, parsed.seconds)
+            assertEquals(longerSets, parsed.sets)
+        }
         val sets = listOf(CardioSetResult(spec, CardioSetStatus.FINISHED, 86_400),
             CardioSetResult(spec, CardioSetStatus.FINISHED, 1))
-        assertEquals(3, assertFailsWith<CsvImportError.MalformedRow> { preview(exportSets(sets)) }.line)
+        // A valid Duration must not hide a malformed sum of set times.
+        assertEquals(3, assertFailsWith<CsvImportError.MalformedRow> { preview(exportSets(sets, seconds = 60)) }.line)
     }
 
     @Test
@@ -451,8 +460,8 @@ class CardioCsvTest {
         stepsCompleted = sets.count { it.status == CardioSetStatus.FINISHED },
     )
 
-    private fun exportSets(sets: List<CardioSetResult>): String {
-        val session = setSession(sets)
+    private fun exportSets(sets: List<CardioSetResult>, seconds: Int = sets.sumOf { it.elapsedSeconds }): String {
+        val session = setSession(sets).copy(seconds = seconds)
         return HistoryCsvWriter.export(emptyList(), emptyList(), WeightUnit.LB, ZoneOffset.UTC,
             listOf(session), mapOf(session.id to sets))
     }
@@ -519,6 +528,61 @@ class CardioCsvTest {
             "Reading Source" to "GPS", "Console" to ConsoleReadoutJson.encode(ConsoleReadout()))
         for ((column, value) in variants) {
             assertEquals(1, CsvHistoryImporter.commit(preview(changeCell(csv, 1, column, value)), emptyMap(), existing).cardioSessions.size, column)
+        }
+    }
+
+    @Test fun `pre 676 header reimports exact finishes and GPS sessions without duplicates`() {
+        val spec = CardioSetSpec(CardioRole.WORK, Measure.Time(90))
+        val sets = listOf(
+            CardioSetResult(spec, CardioSetStatus.FINISHED, 90, 200, DistanceSource.MANUAL,
+                secondsAtEnd = 90),
+            CardioSetResult(spec, CardioSetStatus.FINISHED, 100, 220, DistanceSource.GPS,
+                200, 90, ReadingSource.GPS),
+        )
+        val sessions = sets.mapIndexed { index, set -> setSession(listOf(set)).copy(id = index + 1L,
+            consoleJson = ConsoleReadoutJson.encode(ConsoleReadout(planned = true))) }
+        val bySession = sessions.zip(sets).associate { (session, set) -> session.id to listOf(set) }
+        val csv = HistoryCsvWriter.export(emptyList(), emptyList(), WeightUnit.LB, ZoneOffset.UTC, sessions, bySession)
+        val oldCsv = Csv.parse(csv).joinToString("\r\n") { Csv.writeRow(it.take(32)) }
+        assertEquals(HISTORY_CSV_HEADER.take(32), Csv.parse(oldCsv).first())
+        val existing = SessionHistorySnapshot(WeightUnit.LB, emptyList(), emptyList(), sessions, bySession)
+        val imported = CsvHistoryImporter.commit(preview(oldCsv), emptyMap(), existing)
+        assertTrue(imported.sessions.isEmpty())
+        assertTrue(imported.cardioSessions.isEmpty())
+    }
+
+    @Test fun `imported estimated readings and fallback totals leave timed goals unmet`() {
+        val goal = PlanGoal.Timed(CardioActivity.ROWER, 2000, 480)
+        val set = CardioSetResult(CardioSetSpec(CardioRole.WORK, Measure.Time(470)), CardioSetStatus.FINISHED,
+            475, 2100, DistanceSource.ESTIMATED, 2050, 470, ReadingSource.ESTIMATED)
+        val fallback = set.copy(metresAtEnd = null, secondsAtEnd = null, readingSource = null)
+        val typed = set.copy(readingSource = ReadingSource.TYPED)
+        for (result in listOf(set, fallback, typed)) {
+            val session = setSession(listOf(result)).copy(activity = goal.activity.name, mode = "ROWER")
+            val csv = HistoryCsvWriter.export(emptyList(), emptyList(), WeightUnit.LB, ZoneOffset.UTC,
+                listOf(session), mapOf(session.id to listOf(result)))
+            val imported = CsvHistoryImporter.commit(preview(csv), emptyMap()).cardioSessions.single()
+            val best = GoalProgress.bestTimed(goal, listOf(goal.activity to imported.sets))
+            assertEquals(result == typed, GoalProgress.met(goal, best))
+            assertEquals(if (result == typed) 470 else null, best)
+        }
+    }
+
+    @Test fun `partial reading headers compare only their present columns including blanks`() {
+        val set = CardioSetResult(CardioSetSpec(CardioRole.WORK, Measure.Time(90)), CardioSetStatus.FINISHED,
+            100, 220, DistanceSource.GPS, 200, 90, ReadingSource.GPS)
+        val session = setSession(listOf(set))
+        val existing = SessionHistorySnapshot(WeightUnit.LB, emptyList(), emptyList(),
+            listOf(session), mapOf(session.id to listOf(set)))
+        val csv = exportSets(listOf(set))
+        for ((column, value) in listOf("Distance At Goal" to "199", "Time At Goal" to "1:29",
+            "Reading Source" to "", "Console" to ConsoleReadoutJson.encode(ConsoleReadout()))) {
+            val rows = Csv.parse(csv)
+            val keep = rows.first().indices.filter { it < 32 || rows.first()[it] == column }
+            fun partial(text: String) = Csv.parse(text).joinToString("\r\n") { row -> Csv.writeRow(keep.map { row[it] }) }
+            assertTrue(CsvHistoryImporter.commit(preview(partial(csv)), emptyMap(), existing).cardioSessions.isEmpty(), column)
+            val changed = partial(changeCell(csv, 1, column, value))
+            assertEquals(1, CsvHistoryImporter.commit(preview(changed), emptyMap(), existing).cardioSessions.size, column)
         }
     }
 

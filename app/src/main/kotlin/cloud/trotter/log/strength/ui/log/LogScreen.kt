@@ -109,6 +109,7 @@ import cloud.trotter.log.strength.ui.theme.accentEmphasis
 import cloud.trotter.log.strength.ui.theme.readableWidth
 import java.time.LocalDate
 import kotlinx.coroutines.launch
+import cloud.trotter.log.strength.ui.day.CardioSummary
 
 /**
  * History keeps the top-set trajectory visible and discloses weekly volume
@@ -315,7 +316,7 @@ private fun CardioSessionCard(item: SessionListItem, showPlanNames: Boolean, onE
             if (item.cardioSets.isEmpty()) Text(summary, color = TextSecondary, style = MaterialTheme.typography.bodySmall)
         }
         if (item.cardioSets.isNotEmpty()) {
-            cloud.trotter.log.strength.ui.day.CardioSummary(item.cardioSets, item.cardioSeconds, item.activity, console = item.console)
+            CardioSummary(item.cardioSets, item.cardioSeconds, item.activity, console = item.console)
             var workIndex = 0
             item.cardioSets.forEach { set ->
                 val label = if (set.spec.role == CardioRole.WORK) {
@@ -495,7 +496,7 @@ private fun SessionCard(
 @Composable
 private fun EditableExerciseGroupRow(
     group: SessionExerciseGroup,
-    unit: cloud.trotter.log.strength.domain.units.WeightUnit,
+    unit: WeightUnit,
     onWeightChange: (Long, Double) -> Unit,
     onRepsChange: (Long, Int) -> Unit,
     onSecondsChange: (Long, Int) -> Unit,

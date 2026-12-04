@@ -6,7 +6,6 @@ import cloud.trotter.log.strength.domain.model.ConsoleReadout
 import cloud.trotter.log.strength.domain.model.CustomNumber
 import cloud.trotter.log.strength.domain.model.MachineNumber
 import cloud.trotter.log.strength.domain.model.Measure
-
 import cloud.trotter.log.strength.data.serialization.CardioBlockJson
 import cloud.trotter.log.strength.data.serialization.ConsoleReadoutJson
 import kotlin.test.Test

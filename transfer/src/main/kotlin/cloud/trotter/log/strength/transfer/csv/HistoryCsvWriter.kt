@@ -16,6 +16,7 @@ import cloud.trotter.log.strength.transfer.SessionDurationBounds
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import cloud.trotter.log.strength.domain.model.Measure
 
 /**
  * Renders session history as Strong-compatible CSV (PLAN.md A2/A5): one row
@@ -171,7 +172,7 @@ object HistoryCsvWriter {
             "",
             "", "", "", "", "", "",
             set?.metresAtEnd?.toString().orEmpty(),
-            set?.secondsAtEnd?.let { formatCardioMeasure(cloud.trotter.log.strength.domain.model.Measure.Time(it)) }.orEmpty(),
+            set?.secondsAtEnd?.let { formatCardioMeasure(Measure.Time(it)) }.orEmpty(),
             set?.readingSource?.name.orEmpty(),
             session.consoleJson.orEmpty(),
         )

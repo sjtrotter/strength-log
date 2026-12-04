@@ -46,6 +46,8 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import cloud.trotter.log.strength.data.serialization.ConsoleReadoutJson
+import cloud.trotter.log.strength.domain.model.ConsoleReadout
 
 /**
  * The journal's pure derivations (docs/briefs/journal.md §3). Everything the
@@ -898,8 +900,8 @@ class JournalBuilderTest {
     }
 
     @Test fun `weekly distance counts typed and console totals only`() {
-        val json = cloud.trotter.log.strength.data.serialization.ConsoleReadoutJson.encode(
-            cloud.trotter.log.strength.domain.model.ConsoleReadout(planned = true, totalMetres = 2100))
+        val json = ConsoleReadoutJson.encode(
+            ConsoleReadout(planned = true, totalMetres = 2100))
         val sessions = listOf(cardioSession(1), cardioSession(2), cardioSession(3).copy(consoleJson = json))
         val sets = mapOf(1L to listOf(cardioResult(3000)),
             2L to listOf(cardioResult(4000).copy(distanceSource = DistanceSource.ESTIMATED)),
@@ -908,6 +910,16 @@ class JournalBuilderTest {
             JournalBuilder.weeklyDistance(sessions, sets, distanceToday, zone))
         assertTrue(JournalBuilder.cardioTrends(listOf(sessions[1], sessions[1].copy(id = 4)),
             mapOf(2L to sets.getValue(2L), 4L to sets.getValue(2L)), zone).isEmpty())
+    }
+
+    @Test fun `mixed sessions keep each typed set and skip only estimated distances`() {
+        val sessions = listOf(cardioSession(1), cardioSession(2), cardioSession(3))
+        val mixed = listOf(cardioResult(1200), cardioResult(4000).copy(distanceSource = DistanceSource.ESTIMATED))
+        val sets = mapOf(1L to mixed, 2L to mixed + cardioResult(null),
+            3L to listOf(cardioResult(700), cardioResult(4000, CardioSetStatus.SKIPPED)
+                .copy(distanceSource = DistanceSource.ESTIMATED)))
+        assertEquals(listOf(WeeklyDistance(CardioFamily.RUN, 3100, 2)),
+            JournalBuilder.weeklyDistance(sessions, sets, distanceToday, zone))
     }
 
 }

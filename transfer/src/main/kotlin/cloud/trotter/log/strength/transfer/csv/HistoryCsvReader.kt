@@ -136,7 +136,13 @@ object HistoryCsvReader {
         val unmatched = matchExerciseNames(sessions, catalog)
         val matchedSessions = resolveExerciseIds(sessions, catalog)
 
-        return CsvImportPreview(sessions = matchedSessions, unmatchedNames = unmatched, cardioSessions = cardioRows)
+        return CsvImportPreview(sessions = matchedSessions, unmatchedNames = unmatched, cardioSessions = cardioRows,
+            cardioColumns = CardioImportColumns(
+                distanceAtGoal = HistoryField.DISTANCE_AT_GOAL in columns,
+                timeAtGoal = HistoryField.TIME_AT_GOAL in columns,
+                readingSource = HistoryField.READING_SOURCE in columns,
+                console = HistoryField.CONSOLE in columns,
+            ))
     }
 
     // --- header mapping --------------------------------------------------

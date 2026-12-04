@@ -8,6 +8,7 @@ import cloud.trotter.log.strength.domain.model.CardioSetStatus
 import cloud.trotter.log.strength.domain.model.DistanceSource
 import cloud.trotter.log.strength.domain.model.Measure
 import cloud.trotter.log.strength.domain.model.PlanGoal
+import cloud.trotter.log.strength.domain.model.ReadingSource
 import cloud.trotter.log.strength.domain.model.ShuttleAttempt
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -44,6 +45,23 @@ class GoalProgressTest {
     @Test fun `a longer open-ended run counts with its whole time`() {
         assertEquals(990, best(result(Measure.Time(1800), seconds = 990, metres = 3300)))
         assertEquals(990, best(result(Measure.Distance(4000), seconds = 990)))
+    }
+
+    @Test fun `estimated readings and fallback totals cannot meet timed goals but typed readings can`() {
+        val goal = PlanGoal.Timed(CardioActivity.TREADMILL_RUN, 5000, 1560)
+        val estimated = result(Measure.Time(1500), seconds = 1530, metres = 5200).copy(
+            distanceSource = DistanceSource.ESTIMATED, metresAtEnd = 5100, secondsAtEnd = 1500,
+            readingSource = ReadingSource.ESTIMATED)
+        val fallback = estimated.copy(metresAtEnd = null, secondsAtEnd = null, readingSource = null)
+        for (set in listOf(estimated, fallback)) {
+            val best = GoalProgress.bestTimed(goal, listOf(goal.activity to listOf(set)))
+            assertNull(best)
+            assertFalse(GoalProgress.met(goal, best))
+        }
+        val typed = estimated.copy(readingSource = ReadingSource.TYPED)
+        val best = GoalProgress.bestTimed(goal, listOf(goal.activity to listOf(typed)))
+        assertEquals(1500, best)
+        assertTrue(GoalProgress.met(goal, best))
     }
 
     @Test fun `too short does not count`() {

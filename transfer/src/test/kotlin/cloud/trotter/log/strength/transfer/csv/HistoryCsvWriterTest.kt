@@ -270,7 +270,8 @@ class HistoryCsvWriterTest {
 
     @Test fun `each side columns follow RIR`() {
         val names = listOf("Left Weight", "Left Reps", "Left Seconds", "Right Weight", "Right Reps", "Right Seconds")
-        assertEquals(names, HISTORY_CSV_HEADER.drop(26))
+        assertEquals(names, HISTORY_CSV_HEADER.subList(26, 32))
+        assertEquals(listOf("Distance At Goal", "Time At Goal", "Reading Source", "Console"), HISTORY_CSV_HEADER.drop(32))
         val session = WorkoutSessionEntity(1, "A", "Day A", null, 1_720_000_000_000L, 180.0)
         val hold = set(1, 1, "Side Plank", 0, 0.0, 0).copy(seconds = 40)
             .withSides(Sides(SideResult(0.0, 0, 40), SideResult(0.0, 0, 52)))
@@ -281,11 +282,12 @@ class HistoryCsvWriterTest {
         val rows = Csv.parse(HistoryCsvWriter.export(listOf(session), listOf(hold, weighted, plain), WeightUnit.LB, zone,
             cardioSessions = listOf(cardio)))
         rows.forEach { assertEquals(HISTORY_CSV_HEADER.size, it.size) }
+        rows.drop(1).forEach { assertEquals(List(4) { "" }, it.drop(32)) }
         val strength = rows.drop(1).filter { it[5] != "cardio" }
-        assertEquals(listOf("", "", "40", "", "", "52"), strength[0].drop(26))
-        assertEquals(listOf("25", "10", "", "25", "8", ""), strength[1].drop(26))
-        assertEquals(List(6) { "" }, strength[2].drop(26))
-        assertEquals(List(6) { "" }, rows.single { it[5] == "cardio" }.drop(26))
+        assertEquals(listOf("", "", "40", "", "", "52"), strength[0].subList(26, 32))
+        assertEquals(listOf("25", "10", "", "25", "8", ""), strength[1].subList(26, 32))
+        assertEquals(List(6) { "" }, strength[2].subList(26, 32))
+        assertEquals(List(6) { "" }, rows.single { it[5] == "cardio" }.subList(26, 32))
     }
     @Test fun `a hold with a side at zero exports as a hold`() {
         val session = WorkoutSessionEntity(1, "A", "Day A", null, 1000, 180.0)

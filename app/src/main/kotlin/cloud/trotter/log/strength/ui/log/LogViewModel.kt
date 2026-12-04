@@ -2,7 +2,6 @@ package cloud.trotter.log.strength.ui.log
 
 import cloud.trotter.log.strength.domain.model.estimatedReading
 import cloud.trotter.log.strength.data.serialization.ConsoleReadoutJson
-
 import cloud.trotter.log.strength.domain.diag.DiagLog
 import android.content.Intent
 import androidx.activity.result.contract.ActivityResultContract
@@ -68,6 +67,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import cloud.trotter.log.strength.data.db.entity.CardioSessionEntity
 
 data class CardioEditGps(val row: CardioSetResult, val prescribed: Boolean = false, val distanceEdited: Boolean = false) {
     val metres: Int? get() = row.metres.takeIf { row.distanceSource == DistanceSource.GPS }
@@ -686,7 +686,7 @@ class LogViewModel @Inject constructor(
         val tonnage: List<SessionTonnageRow>,
         val sessions: List<SessionSummaryRow>,
         val unit: WeightUnit,
-        val cardio: List<cloud.trotter.log.strength.data.db.entity.CardioSessionEntity>,
+        val cardio: List<CardioSessionEntity>,
     )
 
     /** The raw Health Connect read snapshot, before display formatting. */

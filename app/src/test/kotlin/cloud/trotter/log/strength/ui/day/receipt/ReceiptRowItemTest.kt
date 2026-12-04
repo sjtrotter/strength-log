@@ -8,8 +8,8 @@ import cloud.trotter.log.strength.domain.model.CardioSetStatus
 import cloud.trotter.log.strength.domain.model.DistanceSource
 import cloud.trotter.log.strength.domain.model.Measure
 import cloud.trotter.log.strength.domain.model.ReadingSource
-
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -40,5 +40,30 @@ class ReceiptRowItemTest {
         rule.onNodeWithText("about 2.70 mi", useUnmergedTree = true).assertExists()
         rule.onAllNodesWithText("Pace", substring = true, useUnmergedTree = true).assertCountEquals(0)
         rule.onNode(hasContentDescription("Estimated", substring = true)).assertExists()
+    }
+
+    @Test fun `mixed intervals hide pace until every performed distance is typed`() {
+        val typed = CardioSetResult(CardioSetSpec(CardioRole.WORK, Measure.Time(600)),
+            CardioSetStatus.FINISHED, 600, 2000, DistanceSource.MANUAL)
+        val sets = mutableStateOf(listOf(typed, typed.copy(distanceSource = DistanceSource.ESTIMATED)))
+        rule.setContent { CompositionLocalProvider(LocalDistanceUnit provides DistanceUnit.KM) { AppTheme {
+            val row = ReceiptBuilder.cardio(CardioActivity.TREADMILL_RUN, sets.value, emptyMap()).single()
+            CardioReceiptRowItem(row, 0, "mixed", { 0f }, DistanceUnit.KM,
+                sets = sets.value, activity = CardioActivity.TREADMILL_RUN)
+        } } }
+        rule.onAllNodesWithText("Pace", substring = true, useUnmergedTree = true).assertCountEquals(0)
+        rule.runOnIdle { sets.value = listOf(typed, typed) }
+        rule.onAllNodesWithText("Pace", substring = true, useUnmergedTree = true).assertCountEquals(1)
+    }
+
+    @Test fun `an estimated distance elsewhere in the session hides a typed rows pace`() {
+        val result = CardioSetResult(CardioSetSpec(CardioRole.WORK, Measure.Time(600)),
+            CardioSetStatus.FINISHED, 600, 2000, DistanceSource.MANUAL)
+        val row = ReceiptBuilder.cardio(CardioActivity.TREADMILL_RUN, listOf(result), emptyMap()).single()
+        rule.setContent { AppTheme {
+            CardioReceiptRowItem(row, 0, "typed", { 0f }, DistanceUnit.KM,
+                sets = listOf(result), activity = CardioActivity.TREADMILL_RUN, distanceEstimated = true)
+        } }
+        rule.onAllNodesWithText("Pace", substring = true, useUnmergedTree = true).assertCountEquals(0)
     }
 }

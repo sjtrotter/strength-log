@@ -1,7 +1,6 @@
 package cloud.trotter.log.strength.data
 
 import cloud.trotter.log.strength.domain.cardio.MachineEstimate
-import cloud.trotter.log.strength.domain.model.CardioActivity
 import cloud.trotter.log.strength.domain.model.ReadingSource
 import cloud.trotter.log.strength.domain.model.estimatedReading
 import cloud.trotter.log.strength.domain.model.estimatedDistance
@@ -41,10 +40,7 @@ object CardioEdit {
                 } })
             if (readingAtEnd != null) return FinishedRule.typed(cleared, readingAtEnd)
             if (previous.estimatedReading()) {
-                val estimate = MachineEstimate.atGoal(MachineEstimate.Input(
-                    CardioActivity.TREADMILL_RUN, end.seconds, seconds, true,
-                    null, null, null, null, null, metres, emptyList(),
-                ))
+                val estimate = MachineEstimate.scaleTotal(plannedSeconds = end.seconds, seconds = seconds, total = metres)
                 return cleared.copy(metresAtEnd = estimate?.value, secondsAtEnd = end.seconds,
                     readingSource = estimate?.let { ReadingSource.ESTIMATED })
             }

@@ -9,7 +9,6 @@ import cloud.trotter.log.strength.domain.model.CustomNumber
 import cloud.trotter.log.strength.domain.model.DistanceSource
 import cloud.trotter.log.strength.domain.model.MachineNumber
 import cloud.trotter.log.strength.domain.model.Measure
-
 import cloud.trotter.log.strength.data.serialization.ConsoleReadoutJson
 import org.junit.Test
 import kotlin.test.assertEquals

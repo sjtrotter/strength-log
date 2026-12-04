@@ -4,7 +4,6 @@ import cloud.trotter.log.strength.domain.model.sessionMetres
 import cloud.trotter.log.strength.domain.model.sessionDistanceEstimated
 import cloud.trotter.log.strength.domain.model.estimatedDistance
 import cloud.trotter.log.strength.data.serialization.ConsoleReadoutJson
-
 import cloud.trotter.log.strength.data.db.entity.TestResultEntity
 import cloud.trotter.log.strength.data.mapping.toDomain
 import cloud.trotter.log.strength.data.serialization.TestEventJson
@@ -234,7 +233,7 @@ object JournalBuilder {
             val console = session.consoleJson?.let(ConsoleReadoutJson::decode)
             val distance = sessionMetres(results, console)
             val estimated = sessionDistanceEstimated(results, console)
-            val metres = if (estimated) 0L else distance?.toLong()
+            val metres = distance?.takeUnless { estimated }?.toLong()
                 ?: performed.filterNot { it.estimatedDistance() }.sumOf { it.metres?.toLong() ?: 0L }
             val missing = estimated || (distance == null && (results.isEmpty() ||
                 performed.any { it.metres == null || it.estimatedDistance() }))

@@ -4,7 +4,6 @@ import cloud.trotter.log.strength.domain.model.ConsoleReadout
 import cloud.trotter.log.strength.domain.model.sessionMetres
 import cloud.trotter.log.strength.domain.model.sessionDistanceEstimated
 import cloud.trotter.log.strength.domain.model.estimatedDistance
-
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -156,7 +155,8 @@ internal fun CardioSummary(sets: List<CardioSetResult>, seconds: Int, activity: 
         val performed = sets.filter { it.status != CardioSetStatus.SKIPPED }
         val distance = performed.mapNotNull { it.metres }
         val total = sessionMetres(sets, console)
-        val estimated = sessionDistanceEstimated(sets, console) || (total == null && performed.any { it.estimatedDistance() })
+        val hasEstimatedDistance = performed.any { it.estimatedDistance() }
+        val estimated = sessionDistanceEstimated(sets, console) || (total == null && hasEstimatedDistance)
         val value = total?.let { if (estimated) estimatedDistanceText(it, distanceUnitFor(activity)) else distanceUnitFor(activity).format(it) }
         val displayed = value?.let { if (estimated) stringResource(R.string.cardio_distance_about, it)
             else if (console?.totalMetres != null && performed.any { set -> set.metres == null })
@@ -170,7 +170,7 @@ internal fun CardioSummary(sets: List<CardioSetResult>, seconds: Int, activity: 
         }
         val spoken = if (estimated) stringResource(R.string.cardio_distance_estimated, distanceLine) else distanceLine
         Text(distanceLine, modifier = Modifier.semantics { contentDescription = spoken })
-        if (activity != null && !performed.any { it.estimatedDistance() }) CardioPace.ofWork(activity, sets, LocalDistanceUnit.current)?.let {
+        if (activity != null && !hasEstimatedDistance) CardioPace.ofWork(activity, sets, LocalDistanceUnit.current)?.let {
             val spoken = spokenPace(it)
             Text(stringResource(R.string.cardio_pace, it.text),
                 modifier = Modifier.semantics { contentDescription = spoken })

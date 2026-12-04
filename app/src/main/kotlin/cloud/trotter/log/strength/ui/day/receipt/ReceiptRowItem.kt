@@ -2,7 +2,6 @@ package cloud.trotter.log.strength.ui.day.receipt
 
 import cloud.trotter.log.strength.domain.model.estimatedDistance
 import cloud.trotter.log.strength.domain.model.estimatedReading
-
 import android.animation.ValueAnimator
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -348,6 +347,7 @@ internal fun CardioReceiptRowItem(
     row: CardioReceiptRow, dayIndex: Int, rowKey: String, roll: () -> Float, unit: DistanceUnit,
     sets: List<CardioSetResult> = emptyList(), sprint: Boolean = false,
     activity: CardioActivity? = null, lastTime: CardioLastTime? = null,
+    distanceEstimated: Boolean = false,
 ) {
     val resources = LocalContext.current.resources
     val legs = sets.map { CardioLegs.of(it, unit, resources) }
@@ -357,7 +357,8 @@ internal fun CardioReceiptRowItem(
         SkippedReceiptRow(name)
         return
     }
-    val pace = if (activity != null && row.role == CardioRole.WORK && bestInterval(row) != null) {
+    val hasEstimatedDistance = distanceEstimated || sets.any { it.status != CardioSetStatus.SKIPPED && it.estimatedDistance() }
+    val pace = if (!hasEstimatedDistance && activity != null && row.role == CardioRole.WORK && bestInterval(row) != null) {
         CardioPace.of(activity, row.intervals.mapIndexedNotNull { index, interval ->
             val set = sets.getOrNull(index)
             if (interval.status == CardioSetStatus.SKIPPED || set?.timing != null ||

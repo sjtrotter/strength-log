@@ -1,13 +1,14 @@
 package cloud.trotter.log.strength.ui.log
 
 import cloud.trotter.log.strength.domain.model.Sides
-
 import cloud.trotter.log.strength.domain.library.TrackingType
 import cloud.trotter.log.strength.domain.units.WeightUnit
 import cloud.trotter.log.strength.domain.model.CardioActivity
 import cloud.trotter.log.strength.transfer.health.ExternalSessionRow
 import cloud.trotter.log.strength.ui.text.UiText
 import cloud.trotter.log.strength.ui.day.CardioEntryDraft
+import cloud.trotter.log.strength.domain.model.CardioSetResult
+import cloud.trotter.log.strength.domain.model.ConsoleReadout
 
 /** Immutable render model for the Log screen (PLAN.md A1; Health Connect read path;
  *  journal sections per docs/briefs/journal.md). */
@@ -93,7 +94,7 @@ data class SessionListItem(
     val cardioSummary: String? = null,
     val cardioSemantics: String? = null,
     val cardioDuration: String? = null,
-    val cardioSets: List<cloud.trotter.log.strength.domain.model.CardioSetResult> = emptyList(),
+    val cardioSets: List<CardioSetResult> = emptyList(),
     val cardioSeconds: Int = 0,
     val activity: CardioActivity? = null,
     val editing: Boolean = false,
@@ -103,7 +104,7 @@ data class SessionListItem(
     val planName: String? = null,
     val planId: Long? = null,
     val liftNotes: List<SessionLiftNote> = emptyList(),
-    val console: cloud.trotter.log.strength.domain.model.ConsoleReadout? = null,
+    val console: ConsoleReadout? = null,
 )
 
 data class SessionLiftNote(val exerciseName: String, val note: String)

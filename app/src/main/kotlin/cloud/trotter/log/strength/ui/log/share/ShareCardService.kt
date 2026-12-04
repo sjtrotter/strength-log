@@ -3,7 +3,6 @@ package cloud.trotter.log.strength.ui.log.share
 import cloud.trotter.log.strength.domain.model.sessionMetres
 import cloud.trotter.log.strength.domain.model.estimatedDistance
 import cloud.trotter.log.strength.data.serialization.ConsoleReadoutJson
-
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent

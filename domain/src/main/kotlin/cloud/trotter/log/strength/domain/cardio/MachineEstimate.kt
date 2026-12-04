@@ -26,6 +26,12 @@ object MachineEstimate {
     fun atGoal(input: Input): Estimate? = estimate(input, atGoal = true)
     fun total(input: Input): Estimate? = estimate(input, atGoal = false)
 
+    /** Scale a steady session's total back to its planned time, keeping the total as an upper bound. */
+    fun scaleTotal(plannedSeconds: Int, seconds: Int, total: Int?): Estimate? {
+        if (plannedSeconds <= 0 || seconds <= 0 || total == null) return null
+        return scaled(total.toDouble() / seconds, plannedSeconds, Source.READING, maximum = total)
+    }
+
     private fun estimate(input: Input, atGoal: Boolean): Estimate? {
         if (input.plannedSeconds <= 0) return null
         val seconds = if (atGoal) input.plannedSeconds else input.seconds ?: return null
@@ -48,13 +54,17 @@ object MachineEstimate {
             input.steady -> (historyRate(input) ?: return null) to Source.HISTORY
             else -> return null
         }
-        if (!selectedRate.isFinite() || selectedRate <= 0) return null
-        val raw = selectedRate * seconds
+        return scaled(selectedRate, seconds, source,
+            minimum = input.atGoal.takeUnless { atGoal }, maximum = input.total.takeIf { atGoal })
+    }
+
+    private fun scaled(rate: Double, seconds: Int, source: Source, minimum: Int? = null, maximum: Int? = null): Estimate? {
+        if (!rate.isFinite() || rate <= 0) return null
+        val raw = rate * seconds
         if (!raw.isFinite() || raw > 200_005) return null
         val rounded = (raw / 10).roundToInt() * 10
         if (rounded !in 1..200_000) return null
-        val clamped = if (atGoal) input.total?.let { minOf(rounded, it) } ?: rounded
-            else input.atGoal?.let { maxOf(rounded, it) } ?: rounded
+        val clamped = maximum?.let { minOf(rounded, it) } ?: minimum?.let { maxOf(rounded, it) } ?: rounded
         return clamped.takeIf { it in 1..200_000 }?.let { Estimate(it, source) }
     }
 

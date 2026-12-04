@@ -26,10 +26,15 @@ class CardioLegsTest {
         secondsAtEnd = 1500, readingSource = ReadingSource.TYPED)
 
     @Test fun timeEndShowsMeasuredAndTypedLegsInKilometers() {
-        for (source in ReadingSource.entries) {
+        for (source in listOf(ReadingSource.TYPED, ReadingSource.GPS)) {
             assertEquals(CardioLegs("5.00 km at 25:00", "3:10, 0.60 km past the target"),
                 CardioLegs.of(timed.copy(readingSource = source), DistanceUnit.KM, resources))
         }
+    }
+
+    @Test fun estimatedTimeEndShowsAboutForBothLegs() {
+        assertEquals(CardioLegs("about 5.00 km at 25:00", "3:10, about 0.60 km past the target"),
+            CardioLegs.of(timed.copy(readingSource = ReadingSource.ESTIMATED), DistanceUnit.KM, resources))
     }
 
     @Test fun derivedAndMissingReadingsNeverShowLegs() {

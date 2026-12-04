@@ -1,8 +1,6 @@
 package cloud.trotter.log.strength.domain.progression
 
 import cloud.trotter.log.strength.domain.model.ReadingSource
-
-
 import cloud.trotter.log.strength.domain.model.CardioActivity
 import cloud.trotter.log.strength.domain.model.CardioFamily
 import cloud.trotter.log.strength.domain.model.CardioRole

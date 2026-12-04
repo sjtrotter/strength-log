@@ -110,7 +110,7 @@ object CsvHistoryImporter {
         val seenCardioSets = mutableSetOf<List<Any?>>()
         val seenCardioSummaries = mutableSetOf<List<Any?>>()
         existingHistory?.cardioSessions?.forEach { session ->
-            seenCardioSets += cardioSetsFingerprint(session, existingHistory.cardioSets[session.id].orEmpty())
+            seenCardioSets += cardioSetsFingerprint(session, existingHistory.cardioSets[session.id].orEmpty(), preview.cardioColumns)
             seenCardioSummaries += cardioSummaryFingerprint(session)
         }
         val cardioSessions = preview.cardioSessions
@@ -130,7 +130,7 @@ object CsvHistoryImporter {
                 if (it.sets.isEmpty()) {
                     seenCardioSummaries.add(cardioSummaryFingerprint(it.session))
                 } else {
-                    seenCardioSets.add(cardioSetsFingerprint(it.session, it.sets))
+                    seenCardioSets.add(cardioSetsFingerprint(it.session, it.sets, preview.cardioColumns))
                 }
             }
         return CommitPlan(newSessions, newCustomExercises, cardioSessions)
@@ -147,13 +147,15 @@ object CsvHistoryImporter {
         session.completedAt / 1000, session.seconds, session.stepsCompleted,
     )
 
-    /** Set rows preserve the activity and every ordered set fact as well. */
-    private fun cardioSetsFingerprint(session: CardioSessionEntity, sets: List<CardioSetResult>): List<Any?> =
+    /** Set rows preserve activity and ordered set facts; absent columns cannot distinguish rows. */
+    private fun cardioSetsFingerprint(session: CardioSessionEntity, sets: List<CardioSetResult>, columns: CardioImportColumns): List<Any?> =
         cardioSummaryFingerprint(session) + listOf(
-            session.activity, session.consoleJson,
+            session.activity, session.consoleJson.takeIf { columns.console },
             sets.map { set ->
                 listOf(set.spec.role, set.spec.end, set.spec.aim, set.spec.hard, set.status,
-                    set.elapsedSeconds, set.metres, set.distanceSource, set.metresAtEnd, set.secondsAtEnd, set.readingSource)
+                    set.elapsedSeconds, set.metres, set.distanceSource,
+                    set.metresAtEnd.takeIf { columns.distanceAtGoal }, set.secondsAtEnd.takeIf { columns.timeAtGoal },
+                    set.readingSource.takeIf { columns.readingSource })
             },
         )
 

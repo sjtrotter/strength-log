@@ -9,7 +9,6 @@ import cloud.trotter.log.strength.domain.model.CardioSetStatus
 import cloud.trotter.log.strength.domain.model.DistanceSource
 import cloud.trotter.log.strength.domain.model.Measure
 import cloud.trotter.log.strength.domain.model.ReadingSource
-
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue

@@ -7,6 +7,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import cloud.trotter.log.strength.data.serialization.ConsoleReadoutJson
+import cloud.trotter.log.strength.domain.model.ConsoleReadout
+import cloud.trotter.log.strength.domain.model.MachineNumber
 
 class CardioRecordMapperTest {
     @Test fun `plan title preserves fallback client identity and exercise type`() {
@@ -83,9 +86,9 @@ class CardioRecordMapperTest {
     )
 
     @Test fun `machine session carries no distance`() {
-        val console = cloud.trotter.log.strength.data.serialization.ConsoleReadoutJson.encode(
-            cloud.trotter.log.strength.domain.model.ConsoleReadout(planned = true, totalMetres = 3500,
-                numbers = mapOf(cloud.trotter.log.strength.domain.model.MachineNumber.HEART_RATE to 142.0)))
+        val console = ConsoleReadoutJson.encode(
+            ConsoleReadout(planned = true, totalMetres = 3500,
+                numbers = mapOf(MachineNumber.HEART_RATE to 142.0)))
         val session = cardio(mode = "TREADMILL").copy(activity = "TREADMILL_RUN", consoleJson = console)
         val record = requireNotNull(CardioRecordMapper.toExerciseSession(session))
         val withoutConsole = requireNotNull(CardioRecordMapper.toExerciseSession(session.copy(consoleJson = null)))

@@ -1,5 +1,16 @@
 package cloud.trotter.log.strength.sync
 
+import cloud.trotter.log.strength.data.machineHistory
+import cloud.trotter.log.strength.data.serialization.ConsoleReadoutJson
+import cloud.trotter.log.strength.domain.cardio.consoleRounds
+import cloud.trotter.log.strength.domain.model.CardioSetResult
+import cloud.trotter.log.strength.domain.model.MachineNumber
+import cloud.trotter.log.strength.domain.model.Measure
+import cloud.trotter.log.strength.domain.model.isMachine
+import cloud.trotter.log.strength.domain.sync.WatchConsoleHints
+import cloud.trotter.log.strength.domain.sync.WatchConsoleOutcome
+import cloud.trotter.log.strength.domain.sync.WatchPast
+import cloud.trotter.log.strength.domain.units.DistanceUnit
 import cloud.trotter.log.strength.domain.progression.LiftGoal
 import cloud.trotter.log.strength.domain.progression.SlotRule
 import cloud.trotter.log.strength.domain.progression.WorkingRows
@@ -73,6 +84,11 @@ object WatchSnapshotBuilder {
         processedEditStamps: List<Long>? = null,
         liftGoal: LiftGoal = LiftGoal.STRENGTH,
         cardioOpening: CardioBlock? = day.day?.cardioToRun,
+        distanceUnit: DistanceUnit = DistanceUnit.suggestedFor(unit),
+        cardioSessions: List<CardioSessionEntity> = emptyList(),
+        cardioSets: Map<Long, List<CardioSetResult>> = emptyMap(),
+        nowMillis: Long = System.currentTimeMillis(),
+        consoleOutcomes: List<WatchConsoleOutcome> = emptyList(),
     ): WatchSnapshot? {
         val dayId = day.dayId
         val programDay = day.day ?: return null
@@ -97,6 +113,24 @@ object WatchSnapshotBuilder {
             unit = unit.name.lowercase(),
             cycle = watchDays.map { it.toCycleDay(day.catalog) },
             cardioBlock = cardioOpening?.toWatch(),
+            consoleOutcomes = consoleOutcomes.takeLast(32),
+            consoleHints = cardioOpening?.takeIf { block ->
+                block.activity.isMachine && block.sets.all { it.end is Measure.Time && it.aim == null } &&
+                    (block.openEnded || consoleRounds(block) != null)
+            }?.let { block ->
+                val previous = cardioSessions.filter { it.activity == block.activity.name }
+                    .maxWithOrNull(compareBy<CardioSessionEntity> { it.completedAt }.thenBy { it.id })
+                    ?.consoleJson?.let(ConsoleReadoutJson::decode)
+                WatchConsoleHints(
+                    distanceUnit = DistanceUnit.forActivity(distanceUnit, block.activity).symbol,
+                    history = machineHistory(block.activity, cardioSessions, cardioSets, nowMillis).map {
+                        WatchPast(it.level, it.seconds, it.value)
+                    },
+                    lastNumbers = previous?.numbers?.keys?.map { it.name }.orEmpty(),
+                    lastLevel = previous?.numbers?.get(MachineNumber.LEVEL),
+                    finishesDay = programDay.exercises.isEmpty(),
+                )
+            },
             cardioAckStamp = cardioAckStamp,
             cardioAckedStamps = cardioAckedStamps,
             planId = day.planId,

@@ -21,7 +21,7 @@ class CardioDeltaApplier(
     private val diag: DiagLog = DiagLog.None,
 ) {
     enum class Outcome { APPLIED, DUPLICATE, INVALID }
-    private val lock = Mutex()
+    private val lock = CardioDeltaLock.mutex
 
     /**
      * Idempotence is CONTENT identity (dayId + startedAt — the same key the
@@ -69,3 +69,6 @@ class CardioDeltaApplier(
 
     companion object { const val MARKER_KEY = "cardio:event" }
 }
+
+/** Both wrist cardio consumers serialize against the same Room and receipt state. */
+internal object CardioDeltaLock { val mutex = Mutex() }

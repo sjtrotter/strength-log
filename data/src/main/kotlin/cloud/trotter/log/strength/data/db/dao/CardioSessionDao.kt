@@ -33,6 +33,9 @@ interface CardioSessionDao {
     @Query("SELECT * FROM cardio_session WHERE planId = :planId AND dayId = :dayId ORDER BY completedAt DESC, id DESC LIMIT 1")
     suspend fun newestForDay(planId: Long, dayId: String): CardioSessionEntity?
 
+    @Query("SELECT * FROM cardio_session WHERE planId = :planId AND dayId = :dayId ORDER BY completedAt DESC, id DESC")
+    suspend fun forDay(planId: Long, dayId: String): List<CardioSessionEntity>
+
     @Query("SELECT * FROM cardio_session WHERE activity IN (:activities) ORDER BY completedAt, id")
     suspend fun forActivities(activities: List<String>): List<CardioSessionEntity>
 

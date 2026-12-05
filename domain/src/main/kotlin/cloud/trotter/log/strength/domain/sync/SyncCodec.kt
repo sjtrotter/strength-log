@@ -26,6 +26,8 @@ object SyncCodec {
     private val deltaListSerializer = ListSerializer(SetEditDelta.serializer())
 
     private val swapListSerializer = ListSerializer(ExerciseSwapDelta.serializer())
+    private val consoleListSerializer = ListSerializer(ConsoleDelta.serializer())
+    private val outcomeListSerializer = ListSerializer(WatchConsoleOutcome.serializer())
     private val cardioListSerializer = ListSerializer(CardioDelta.serializer())
     private val cardioSetListSerializer = ListSerializer(WatchCardioSetResult.serializer())
 
@@ -91,4 +93,15 @@ object SyncCodec {
 
     fun decodeCardioQueue(text: String): List<CardioDelta> =
         if (text.isBlank()) emptyList() else json.decodeFromString(cardioListSerializer, text)
+    fun encodeConsole(delta: ConsoleDelta): ByteArray =
+        json.encodeToString(ConsoleDelta.serializer(), delta).encodeToByteArray()
+    fun decodeConsole(bytes: ByteArray): ConsoleDelta =
+        json.decodeFromString(ConsoleDelta.serializer(), bytes.decodeToString())
+    fun encodeConsoleQueue(deltas: List<ConsoleDelta>): String = json.encodeToString(consoleListSerializer, deltas)
+    fun decodeConsoleQueue(text: String): List<ConsoleDelta> =
+        if (text.isBlank()) emptyList() else json.decodeFromString(consoleListSerializer, text)
+    fun encodeConsoleOutcomes(outcomes: List<WatchConsoleOutcome>): String = json.encodeToString(outcomeListSerializer, outcomes)
+    fun decodeConsoleOutcomes(text: String): List<WatchConsoleOutcome> =
+        if (text.isBlank()) emptyList() else json.decodeFromString(outcomeListSerializer, text)
+
 }

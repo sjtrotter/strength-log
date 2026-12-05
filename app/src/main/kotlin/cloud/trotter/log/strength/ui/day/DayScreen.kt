@@ -200,6 +200,10 @@ fun DayScreen(
     val view = LocalView.current
     val scope = rememberCoroutineScope()
     val snackbarHost = remember { SnackbarHostState() }
+    val consoleAlreadyLogged = stringResource(R.string.console_already_logged)
+    LaunchedEffect(consoleCollision, consoleOpen) {
+        if (consoleCollision && !consoleOpen) snackbarHost.showSnackbar(consoleAlreadyLogged)
+    }
     val otherWorkoutMessage = stringResource(R.string.day_swap_other_workout_open)
     LaunchedEffect(dayEditState.otherWorkoutOpenMessage) {
         if (dayEditState.otherWorkoutOpenMessage) {

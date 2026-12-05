@@ -23,6 +23,8 @@ object WearSyncPaths {
     const val EXERCISE_SWAP = "$PREFIX/exercise-swap"
 
     /** MessageClient: one completed cardio session (watch -> phone). */
+    const val CONSOLE = "$PREFIX/console"
+
     const val CARDIO = "$PREFIX/cardio"
 
     /** Reserved for step 6; this phone has no handler. */

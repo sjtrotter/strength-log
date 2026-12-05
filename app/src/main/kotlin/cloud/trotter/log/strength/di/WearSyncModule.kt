@@ -18,6 +18,7 @@ import cloud.trotter.log.strength.data.CatalogRepository
 import cloud.trotter.log.strength.data.TrackerRepository
 import cloud.trotter.log.strength.data.prefs.SettingsStore
 import cloud.trotter.log.strength.sync.SetEditApplier
+import cloud.trotter.log.strength.sync.ConsoleDeltaApplier
 import cloud.trotter.log.strength.sync.CardioDeltaApplier
 import cloud.trotter.log.strength.sync.CardioAckLog
 import cloud.trotter.log.strength.sync.EditAckLog
@@ -85,6 +86,11 @@ object WearSyncModule {
         history: HistoryRepository,
         diag: DiagLog,
     ): CardioDeltaApplier = CardioDeltaApplier(repo, ackLog, publisher, historyRepository = history, diag = diag)
+
+    @Provides
+    @Singleton
+    fun consoleDeltaApplier(repo: TrackerRepository, store: WearSyncStore, publisher: SessionPublisher, diag: DiagLog): ConsoleDeltaApplier =
+        ConsoleDeltaApplier(repo, store, publisher, diag)
 
     /** One source, every glance surface: the widget observer reads this same
      *  instance (glance-surfaces.md §4.2). */

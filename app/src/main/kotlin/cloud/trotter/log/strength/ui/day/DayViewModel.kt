@@ -4,7 +4,6 @@ import cloud.trotter.log.strength.domain.model.isMachine
 import cloud.trotter.log.strength.domain.model.estimatedDistance
 import cloud.trotter.log.strength.domain.model.sessionMetres
 import cloud.trotter.log.strength.domain.model.MachineNumber
-import cloud.trotter.log.strength.domain.cardio.MachineEstimate
 import cloud.trotter.log.strength.domain.progression.CardioEffort
 import cloud.trotter.log.strength.domain.diag.DiagLog
 import cloud.trotter.log.strength.diag.ChargingState
@@ -24,6 +23,7 @@ import cloud.trotter.log.strength.data.RunWriteResult
 import cloud.trotter.log.strength.data.SlotSession
 import cloud.trotter.log.strength.data.TodayTarget
 import cloud.trotter.log.strength.data.TrackEdit
+import cloud.trotter.log.strength.data.machineHistory
 import cloud.trotter.log.strength.data.TrackerRepository
 import cloud.trotter.log.strength.data.catalog.ExerciseCatalog
 import cloud.trotter.log.strength.data.db.entity.CardioSessionEntity
@@ -445,26 +445,8 @@ class DayViewModel @Inject constructor(
     private val _consoleCollision = MutableStateFlow(false)
     val consoleCollision: StateFlow<Boolean> = _consoleCollision.asStateFlow()
     internal val consoleState: StateFlow<ConsoleLogState?> = combine(consoleDraft, cardioHistory) { draft, history ->
-        draft?.let { consoleLogState(it, machineHistory(it.block.activity, history.first, history.second)) }
+        draft?.let { consoleLogState(it, machineHistory(it.block.activity, history.first, history.second, cardioClock.wallMillis())) }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
-
-    private fun machineHistory(activity: CardioActivity, sessions: List<CardioSessionEntity>,
-                               sets: Map<Long, List<CardioSetResult>>): List<MachineEstimate.Past> =
-        sessions.filter { it.activity == activity.name }
-            .sortedWith(compareBy<CardioSessionEntity> { it.completedAt }.thenBy { it.id }).mapNotNull { session ->
-                val row = sets[session.id].orEmpty().singleOrNull()?.takeIf {
-                    it.spec.role == CardioRole.WORK && it.status == CardioSetStatus.FINISHED &&
-                        it.spec.end is Measure.Time && (activity == CardioActivity.STAIR_CLIMBER ||
-                        it.distanceSource == cloud.trotter.log.strength.domain.model.DistanceSource.MANUAL)
-                } ?: return@mapNotNull null
-                val console = session.consoleJson?.let(ConsoleReadoutJson::decode)
-                val value = if (activity == CardioActivity.STAIR_CLIMBER) console?.takeUnless { it.stepsEstimated }?.steps
-                    else row.metres
-                value?.takeIf { it > 0 } ?: return@mapNotNull null
-                session.completedAt to MachineEstimate.Past(console?.numbers?.get(MachineNumber.LEVEL), session.seconds, value)
-            }.let { rows ->
-                rows.filter { it.first >= cardioClock.wallMillis() - 30L * 86_400_000L }.ifEmpty { rows.takeLast(10) }
-            }.map { it.second }
 
     private val workoutRecord: Flow<WorkoutRecord?> =
         settings.workoutRecordFlow
@@ -618,6 +600,12 @@ class DayViewModel @Inject constructor(
                         val planId = selection?.planId ?: day.planId
                         val dayId = selection?.dayId ?: day.viewDayId
                         if (dayId != null && (draft.planId != planId || draft.dayId != dayId)) {
+                            val logged = historyRepository.cardioSessionsFlow.first()
+                                .loggedToday(draft.planId, draft.dayId, cardioClock.wallMillis(), repo.zone)
+                            if (consoleOpen.value && draft.planId == planId && logged != null) {
+                                _consoleCollision.value = true
+                                savedState[KEY_VIEW_SELECTION] = DaySelection(draft.planId, draft.dayId)
+                            }
                             savedState[KEY_CONSOLE_LOG] = null
                             savedState[KEY_CONSOLE_OPEN] = false
                         }
@@ -1512,7 +1500,7 @@ class DayViewModel @Inject constructor(
                 mutationLock.withLock {
                     var draft = consoleDraft.value ?: return@withLock
                     val (sessions, sets) = cardioHistory.first()
-                    val state = consoleLogState(draft, machineHistory(draft.block.activity, sessions, sets))
+                    val state = consoleLogState(draft, machineHistory(draft.block.activity, sessions, sets, cardioClock.wallMillis()))
                     if (!state.valid || executionActive) {
                         failConsoleLog(draft)
                         return@withLock
@@ -1535,7 +1523,15 @@ class DayViewModel @Inject constructor(
                         seconds = seconds, stepsCompleted = state.results.count { it.status == CardioSetStatus.FINISHED },
                         planId = draft.planId, activity = draft.block.activity.name, effort = draft.effort, note = draft.note,
                         consoleJson = ConsoleReadoutJson.encode(requireNotNull(state.console)))
-                    val id = repo.logCardioSession(entry, state.results, finishDay = day.exercises.isEmpty())
+                    val logged = repo.logCardioSessionWithResult(entry, state.results, finishDay = day.exercises.isEmpty())
+                    if (logged.alreadyLogged) {
+                        savedState[KEY_VIEW_SELECTION] = DaySelection(draft.planId, draft.dayId)
+                        _consoleCollision.value = true
+                        savedState[KEY_CONSOLE_LOG] = null
+                        savedState[KEY_CONSOLE_OPEN] = false
+                        return@withLock
+                    }
+                    val id = logged.id
                     val session = requireNotNull(historyRepository.cardioSession(id))
                     val expected = entry.copy(id = id, planName = session.planName, note = entry.note.trim().take(NOTE_MAX_LENGTH))
                     if (session.copy(progressionUndoJson = null, increaseApplied = false) != expected || historyRepository.cardioSetsFor(id) != state.results) {

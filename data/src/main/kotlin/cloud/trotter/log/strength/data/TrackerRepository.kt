@@ -947,7 +947,16 @@ class TrackerRepository(
         sets: List<CardioSetResult> = emptyList(),
         finishDay: Boolean = false,
         route: String? = null,
-    ): Long {
+    ): Long = logCardioSessionWithResult(session, sets, finishDay, route).id
+
+    data class CardioLogResult(val id: Long, val alreadyLogged: Boolean = false, val existingRun: Boolean = false)
+
+    suspend fun logCardioSessionWithResult(
+        session: CardioSessionEntity,
+        sets: List<CardioSetResult> = emptyList(),
+        finishDay: Boolean = false,
+        route: String? = null,
+    ): CardioLogResult {
         require(session.label.isNotBlank()) { "cardio label must not be blank" }
         require(session.label.length <= CARDIO_LABEL_MAX_LENGTH) {
             "cardio label must be at most $CARDIO_LABEL_MAX_LENGTH characters"
@@ -976,7 +985,16 @@ class TrackerRepository(
             }
             // The phone can retry after process death between commit and saved-state acknowledgement.
             if (sets.isNotEmpty()) {
-                cardioSessionDao.forRun(stamped.dayId, stamped.startedAt)?.let { return@withDiagnostics it.id }
+                cardioSessionDao.forRun(stamped.dayId, stamped.startedAt)?.let { return@withDiagnostics CardioLogResult(it.id, existingRun = true) }
+            }
+            if (stamped.planId != null && stamped.dayId != null &&
+                stamped.consoleJson?.let { ConsoleReadoutJson.decode(it).planned } == true) {
+                val date = Instant.ofEpochMilli(stamped.completedAt).atZone(zone).toLocalDate()
+                val collision = cardioSessionDao.forDay(stamped.planId, stamped.dayId).firstOrNull {
+                    Instant.ofEpochMilli(it.completedAt).atZone(zone).toLocalDate() == date &&
+                        it.consoleJson?.let { json -> runCatching { ConsoleReadoutJson.decode(json).planned }.getOrNull() } == true
+                }
+                if (collision != null) return@withDiagnostics CardioLogResult(collision.id, alreadyLogged = true)
             }
             if (plan != null) {
                 sessionDao.clearProgressionUndoBefore(plan.id, stamped.startedAt)
@@ -1003,7 +1021,7 @@ class TrackerRepository(
                 }
                 if (counters?.replan == null) advanceRotation(plan, stamped.dayId)
             }
-            id
+            CardioLogResult(id)
         }
     }
 

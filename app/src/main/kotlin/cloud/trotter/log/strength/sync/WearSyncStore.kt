@@ -115,11 +115,14 @@ class WearSyncStore(
         dataStore.edit { prefs ->
             val known = SyncCodec.decodeConsoleOutcomes(prefs[CONSOLE_OUTCOMES].orEmpty())
             val recorded = known.firstOrNull { it.stamp == stamp }
-            if (known.takeLast(32).any { it.stamp == stamp }) return@edit
-            // Terminal words never change, including after they leave the published window.
+            if (known.takeLast(32).any { it.stamp == stamp }) {
+                if (known.size > 256) prefs[CONSOLE_OUTCOMES] = SyncCodec.encodeConsoleOutcomes(known.takeLast(256))
+                return@edit
+            }
+            // Retained terminal words never change, including outside the published window.
             // A late retry brings its original receipt back into that window.
             val outcomes = known.filterNot { it.stamp == stamp } + (recorded ?: WatchConsoleOutcome(stamp, outcome))
-            prefs[CONSOLE_OUTCOMES] = SyncCodec.encodeConsoleOutcomes(outcomes)
+            prefs[CONSOLE_OUTCOMES] = SyncCodec.encodeConsoleOutcomes(outcomes.takeLast(256))
             prefs[CARDIO_ACKED_STAMPS] = (cardioAckedStamps(prefs).filterNot { it == stamp } + stamp).takeLast(32).joinToString(",")
             val marker = appliedKey(CardioDeltaApplier.MARKER_KEY)
             if (stamp > (prefs[marker] ?: 0L)) prefs[marker] = stamp

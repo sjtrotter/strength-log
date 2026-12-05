@@ -7,11 +7,9 @@ import cloud.trotter.log.strength.domain.cardio.ManualCardio
 import cloud.trotter.log.strength.domain.diag.DiagLog
 import cloud.trotter.log.strength.domain.model.*
 import cloud.trotter.log.strength.domain.progression.CardioEffort
-import cloud.trotter.log.strength.domain.progression.FinishedRule
 import cloud.trotter.log.strength.domain.sync.ConsoleDelta
 import cloud.trotter.log.strength.transfer.health.SessionPublisher
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.withLock
 
 /** Validates frozen readings without re-estimating them; permanent refusals are acknowledged. */
@@ -23,7 +21,7 @@ class ConsoleDeltaApplier(
 ) {
     enum class Outcome { ACCEPTED, DUPLICATE, REJECTED }
     private enum class Reason { INSERTED, RECOVERED, RUN, VISIT, RECORDED, SESSION, BLOCK, SETS, READOUT }
-    private class Invalid(val reason: Reason) : IllegalArgumentException(reason.name)
+    private class Invalid(val reason: Reason, cause: Throwable? = null) : IllegalArgumentException(reason.name, cause)
     private data class Entry(val session: CardioSessionEntity, val sets: List<CardioSetResult>)
 
     suspend fun apply(delta: ConsoleDelta): Outcome = CardioDeltaLock.mutex.withLock {
@@ -43,19 +41,12 @@ class ConsoleDeltaApplier(
             ackLog.record(delta.stamp, Outcome.REJECTED.name)
             return@withLock report(Outcome.REJECTED, Reason.BLOCK)
         }
-        val existing = repo.history.cardioSessionsFlow.first().firstOrNull {
-            it.dayId == delta.dayId && it.startedAt == delta.startedAt
-        }
-        // The claim survives a death after Room commits but before the outcome is written.
+        val existing = repo.history.cardioSessionForRun(delta.dayId, delta.startedAt)
+        // The durable claim includes the stamp and frozen payload; History edits cannot change it.
         // A phone entry, or a different stamp, cannot acquire an already-present run.
         val owned = ackLog.claim(delta, allowNew = existing == null)
         val result = repo.logCardioSessionWithResult(entry.session, entry.sets, finishDay = delta.finishesDay)
-        val recovered = result.existingRun && owned && repo.history.cardioSession(result.id)?.let { stored ->
-            stored.copy(id = 0, planName = null, increaseApplied = false, progressionUndoJson = null) == entry.session &&
-                repo.history.cardioSetsFor(result.id) == entry.sets.map {
-                    if (it.readingSource != null) it else FinishedRule.atEnd(it)
-                }
-        } == true
+        val recovered = result.existingRun && owned
         val (outcome, reason) = when {
             result.alreadyLogged -> Outcome.DUPLICATE to Reason.VISIT
             recovered -> Outcome.ACCEPTED to Reason.RECOVERED
@@ -81,16 +72,25 @@ class ConsoleDeltaApplier(
         return outcome
     }
 
+    private inline fun <T> decode(reason: Reason, block: () -> T): T = try {
+        block()
+    } catch (e: IllegalArgumentException) {
+        throw Invalid(reason, e)
+    } catch (e: IllegalStateException) {
+        throw Invalid(reason, e)
+    }
+
     private fun validate(delta: ConsoleDelta): Entry {
         fun check(valid: Boolean, reason: Reason) { if (!valid) throw Invalid(reason) }
         check(delta.schemaVersion == 1 && delta.dayId.isNotBlank() && delta.label.isNotBlank() &&
             delta.label.length <= TrackerRepository.CARDIO_LABEL_MAX_LENGTH && delta.stamp > 0 &&
             delta.startedAt >= 0 && delta.completedAt > delta.startedAt && delta.seconds >= 1 &&
             delta.stepsCompleted >= 0 && CardioEffort.entries.any { it.name == delta.effort }, Reason.SESSION)
-        val block = delta.block.toDomain()
-        check(block.activity.isMachine, Reason.BLOCK)
+        val activity = CardioActivity.valueOf(delta.block.activity)
+        check(activity.isMachine, Reason.BLOCK)
+        val block = decode(Reason.SETS) { CardioBlock(activity, delta.block.sets.map { it.toDomain() }) }
         check(delta.sets.size == block.sets.size && delta.sets.map { it.spec } == delta.block.sets, Reason.SETS)
-        val sets = delta.sets.map { it.toDomain() }
+        val sets = decode(Reason.SETS) { delta.sets.map { it.toDomain() } }
         check(sets.all { set ->
             val metres = set.metres
             val metresAtEnd = set.metresAtEnd
@@ -106,14 +106,9 @@ class ConsoleDeltaApplier(
                 set.allows(block.activity)
         }, Reason.SETS)
         check(delta.seconds.toLong() >= sets.filter { it.status == CardioSetStatus.FINISHED }.sumOf { it.elapsedSeconds.toLong() }, Reason.SESSION)
-        val console = delta.console.toDomain().copy(planned = true)
+        val console = decode(Reason.READOUT) { delta.console.toDomain().copy(planned = true) }
         check(console.allows(block.activity), Reason.READOUT)
-        try {
-            console.validate(sets)
-        } catch (e: IllegalArgumentException) {
-            diag.error("wear.console_readout", e)
-            throw Invalid(Reason.READOUT)
-        }
+        decode(Reason.READOUT) { console.validate(sets) }
         val summary = ManualCardio.summary(block.activity, delta.seconds)
         return Entry(CardioSessionEntity(dayId = delta.dayId, mode = summary.mode.name,
             hard = delta.hard, label = delta.label, startedAt = delta.startedAt, completedAt = delta.completedAt,

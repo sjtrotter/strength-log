@@ -110,6 +110,7 @@ import java.time.LocalDate
 import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -125,6 +126,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -444,6 +446,9 @@ class DayViewModel @Inject constructor(
     val consoleFailed: StateFlow<Boolean> = _consoleFailed.asStateFlow()
     private val _consoleCollision = MutableStateFlow(false)
     val consoleCollision: StateFlow<Boolean> = _consoleCollision.asStateFlow()
+    // Receiving consumes the notice, so recreating the screen cannot replay its snackbar.
+    private val consoleVisitCollisionEvents = Channel<Unit>(Channel.BUFFERED)
+    val consoleVisitCollisions: Flow<Unit> = consoleVisitCollisionEvents.receiveAsFlow()
     internal val consoleState: StateFlow<ConsoleLogState?> = combine(consoleDraft, cardioHistory) { draft, history ->
         draft?.let { consoleLogState(it, machineHistory(it.block.activity, history.first, history.second, cardioClock.wallMillis())) }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -603,7 +608,8 @@ class DayViewModel @Inject constructor(
                             val logged = historyRepository.cardioSessionsFlow.first()
                                 .loggedToday(draft.planId, draft.dayId, cardioClock.wallMillis(), repo.zone)
                             if (consoleOpen.value && draft.planId == planId && logged != null) {
-                                _consoleCollision.value = true
+                                diagLog.log("console_log", "outcome" to "already_logged")
+                                consoleVisitCollisionEvents.send(Unit)
                                 savedState[KEY_VIEW_SELECTION] = DaySelection(draft.planId, draft.dayId)
                             }
                             savedState[KEY_CONSOLE_LOG] = null
@@ -1526,7 +1532,8 @@ class DayViewModel @Inject constructor(
                     val logged = repo.logCardioSessionWithResult(entry, state.results, finishDay = day.exercises.isEmpty())
                     if (logged.alreadyLogged) {
                         savedState[KEY_VIEW_SELECTION] = DaySelection(draft.planId, draft.dayId)
-                        _consoleCollision.value = true
+                        diagLog.log("console_log", "outcome" to "already_logged")
+                        consoleVisitCollisionEvents.send(Unit)
                         savedState[KEY_CONSOLE_LOG] = null
                         savedState[KEY_CONSOLE_OPEN] = false
                         return@withLock

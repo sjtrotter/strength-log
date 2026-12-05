@@ -22,9 +22,10 @@ object WearSyncPaths {
      *  failing to decode it as a [SetEditDelta] on every re-send. */
     const val EXERCISE_SWAP = "$PREFIX/exercise-swap"
 
-    /** MessageClient: one completed cardio session (watch -> phone). */
+    /** MessageClient: one frozen console entry (watch -> phone). */
     const val CONSOLE = "$PREFIX/console"
 
+    /** MessageClient: one completed cardio session (watch -> phone). */
     const val CARDIO = "$PREFIX/cardio"
 
     /** Reserved for step 6; this phone has no handler. */

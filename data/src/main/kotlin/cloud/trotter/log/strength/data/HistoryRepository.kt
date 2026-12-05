@@ -187,6 +187,9 @@ class HistoryRepository(
 
     suspend fun cardioSession(id: Long): CardioSessionEntity? = cardioSessionDao.byId(id)
 
+    suspend fun cardioSessionForRun(dayId: String?, startedAt: Long): CardioSessionEntity? =
+        cardioSessionDao.forRun(dayId, startedAt)
+
     /** Single-set edits share [CardioEdit] validation and keep the stored source when distance is unchanged. */
     suspend fun updateCardioSession(
         id: Long,

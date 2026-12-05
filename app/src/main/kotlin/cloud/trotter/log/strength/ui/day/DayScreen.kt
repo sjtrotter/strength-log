@@ -65,6 +65,8 @@ import cloud.trotter.log.strength.ui.day.receipt.ReceiptSetCounts
 import cloud.trotter.log.strength.ui.theme.LocalAppPalette
 import cloud.trotter.log.strength.ui.theme.dayAccent
 import cloud.trotter.log.strength.diag.LocalDiagLog
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 
 /** Hosts the receipt or the workout with its sheets and confirmations. */
@@ -114,6 +116,7 @@ fun DayScreen(
     consoleSaving: Boolean = false,
     consoleFailed: Boolean = false,
     consoleCollision: Boolean = false,
+    consoleVisitCollisions: Flow<Unit> = emptyFlow(),
     onConsoleChange: (ConsoleLogDraft) -> Unit = {},
     onConsoleSave: () -> Unit = {},
     onConsoleDismiss: () -> Unit = {},
@@ -201,8 +204,8 @@ fun DayScreen(
     val scope = rememberCoroutineScope()
     val snackbarHost = remember { SnackbarHostState() }
     val consoleAlreadyLogged = stringResource(R.string.console_already_logged)
-    LaunchedEffect(consoleCollision, consoleOpen) {
-        if (consoleCollision && !consoleOpen) snackbarHost.showSnackbar(consoleAlreadyLogged)
+    LaunchedEffect(consoleVisitCollisions) {
+        consoleVisitCollisions.collect { snackbarHost.showSnackbar(consoleAlreadyLogged) }
     }
     val otherWorkoutMessage = stringResource(R.string.day_swap_other_workout_open)
     LaunchedEffect(dayEditState.otherWorkoutOpenMessage) {

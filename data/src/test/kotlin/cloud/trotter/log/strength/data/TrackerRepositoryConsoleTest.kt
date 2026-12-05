@@ -9,6 +9,7 @@ import cloud.trotter.log.strength.data.db.entity.CardioSessionEntity
 import cloud.trotter.log.strength.data.prefs.SettingsStore
 import cloud.trotter.log.strength.data.serialization.ConsoleReadoutJson
 import cloud.trotter.log.strength.domain.model.*
+import cloud.trotter.log.strength.domain.diag.DiagLog
 import java.io.File
 import java.time.Clock
 import java.time.Instant
@@ -28,6 +29,7 @@ class TrackerRepositoryConsoleTest {
     private lateinit var db: StrengthDatabase
     private lateinit var repo: TrackerRepository
     private lateinit var scope: CoroutineScope
+    private val errors = mutableListOf<Pair<String, Boolean>>()
     private val zone = ZoneId.of("America/Chicago")
     private val spec = CardioSetSpec(CardioRole.WORK, Measure.Time(60))
     private val sets = listOf(CardioSetResult(spec, CardioSetStatus.FINISHED, 60, secondsAtEnd = 60))
@@ -45,7 +47,11 @@ class TrackerRepositoryConsoleTest {
             File.createTempFile("console-repo", ".preferences_pb")
         })
         repo = TrackerRepository(db, db.programDao(), db.sessionDao(), db.customExerciseDao(), settings,
-            clock = Clock.fixed(Instant.parse("2026-12-05T18:00:00Z"), zone))
+            clock = Clock.fixed(Instant.parse("2026-12-05T18:00:00Z"), zone),
+            diag = object : DiagLog {
+                override fun log(kind: String, vararg fields: Pair<String, Any?>) = Unit
+                override fun error(where: String, error: Throwable) { errors += where to db.inTransaction() }
+            })
     }
     @After fun tearDown() { scope.cancel(); db.close() }
     private suspend fun plan(): Long {
@@ -113,4 +119,16 @@ class TrackerRepositoryConsoleTest {
         assertFalse(repo.logCardioSessionWithResult(base.copy(dayId = "B", startedAt = base.startedAt + 2), sets).alreadyLogged)
         assertEquals(3, repo.history.cardioSessionsFlow.first().size)
     }
+
+    @Test fun `malformed visit readout falls back and reports its decode failure after commit`() = runTest {
+        val plan = plan()
+        val first = session(plan, time("2026-12-04T12:00:00"))
+        val id = db.cardioSessionDao().insert(first.copy(consoleJson = "broken"))
+        val inserted = repo.logCardioSessionWithResult(session(plan, first.completedAt + 120_000), sets)
+        assertFalse(inserted.alreadyLogged)
+        assertNotEquals(id, inserted.id)
+        assertEquals(2, repo.history.cardioSessionsFlow.first().size)
+        assertEquals(listOf("cardio.console_visit_decode" to false), errors)
+    }
+
 }

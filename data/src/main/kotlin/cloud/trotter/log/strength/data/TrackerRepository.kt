@@ -992,7 +992,8 @@ class TrackerRepository(
                 val date = Instant.ofEpochMilli(stamped.completedAt).atZone(zone).toLocalDate()
                 val collision = cardioSessionDao.forDay(stamped.planId, stamped.dayId).firstOrNull {
                     Instant.ofEpochMilli(it.completedAt).atZone(zone).toLocalDate() == date &&
-                        it.consoleJson?.let { json -> runCatching { ConsoleReadoutJson.decode(json).planned }.getOrNull() } == true
+                        it.consoleJson?.let { json -> runCatching { ConsoleReadoutJson.decode(json).planned }
+                            .onFailure { error -> events.error("cardio.console_visit_decode", error) }.getOrNull() } == true
                 }
                 if (collision != null) return@withDiagnostics CardioLogResult(collision.id, alreadyLogged = true)
             }

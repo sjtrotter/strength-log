@@ -11,6 +11,7 @@ import cloud.trotter.log.strength.data.prefs.SettingsStore
 import cloud.trotter.log.strength.data.serialization.ConsoleReadoutJson
 import cloud.trotter.log.strength.diag.RecordingDiagLog
 import cloud.trotter.log.strength.domain.model.*
+import cloud.trotter.log.strength.domain.progression.CardioEffort
 import cloud.trotter.log.strength.domain.sync.*
 import cloud.trotter.log.strength.transfer.health.SessionPublisher
 import java.io.File
@@ -137,14 +138,62 @@ class ConsoleDeltaApplierTest {
         assertEquals(1, published.size)
     }
 
+    @Test fun `crash recovery accepts original delta after effort is edited in History`() = runTest {
+        val event = delta()
+        val crash = object : ConsoleAckLog by store {
+            override suspend fun record(stamp: Long, outcome: String) { throw IOException("simulated death") }
+        }
+        try { applier(crash).apply(event); fail("expected simulated death") } catch (_: IOException) { }
+        val id = repo.history.cardioSessionsFlow.first().single().id
+        assertNull(store.outcome(event.stamp))
+        scope.coroutineContext.job.cancelAndJoin()
+        openStore()
+        repo.setCardioEffort(id, CardioEffort.HARD)
+        assertEquals("HARD", repo.history.cardioSession(id)?.effort)
+
+        assertEquals(ConsoleDeltaApplier.Outcome.ACCEPTED,
+            applier().apply(SyncCodec.decodeConsole(SyncCodec.encodeConsole(event))))
+        assertEquals("ACCEPTED", store.outcome(event.stamp))
+        assertEquals("RECOVERED", diagnostics.events.last { it.kind == "console_log" }.fields["reason"])
+        assertEquals(listOf(id), repo.history.cardioSessionsFlow.first().map { it.id })
+        assertEquals("HARD", repo.history.cardioSession(id)?.effort)
+        assertEquals(listOf(id), published)
+    }
+
+    @Test fun `pending claim refuses a changed payload even if it matches edited History`() = runTest {
+        val event = delta()
+        val crash = object : ConsoleAckLog by store {
+            override suspend fun record(stamp: Long, outcome: String) { throw IOException("simulated death") }
+        }
+        try { applier(crash).apply(event); fail("expected simulated death") } catch (_: IOException) { }
+        val id = repo.history.cardioSessionsFlow.first().single().id
+        repo.setCardioEffort(id, CardioEffort.HARD)
+        assertEquals(ConsoleDeltaApplier.Outcome.DUPLICATE, applier().apply(event.copy(effort = "HARD")))
+        assertTrue(published.isEmpty())
+    }
+
     private suspend fun rejected(event: ConsoleDelta) {
         assertEquals(ConsoleDeltaApplier.Outcome.REJECTED, applier().apply(event))
         assertTrue(repo.history.cardioSessionsFlow.first().isEmpty())
         assertEquals(WatchConsoleOutcome(event.stamp, "REJECTED"), store.acksFlow.first().consoleOutcomes.last())
         assertTrue(event.stamp in store.acksFlow.first().recent)
         assertTrue(published.isEmpty())
-        assertTrue(diagnostics.events.any { it.kind == "error" })
+        assertEquals(1, diagnostics.events.count { it.kind == "error" })
         assertEquals(1, diagnostics.events.count { it.kind == "console_log" })
+    }
+    @Test fun `unknown set enum is rejected under SETS`() = runTest {
+        rejected(delta().let { it.copy(sets = it.sets.map { set -> set.copy(status = "UNKNOWN") }) })
+        assertEquals("SETS", diagnostics.events.single { it.kind == "console_log" }.fields["reason"])
+    }
+    @Test fun `unknown prescription enum is rejected under SETS`() = runTest {
+        val unknown = spec.copy(role = "UNKNOWN")
+        rejected(delta().let { it.copy(block = it.block.copy(sets = listOf(unknown)),
+            sets = it.sets.map { set -> set.copy(spec = unknown) }) })
+        assertEquals("SETS", diagnostics.events.single { it.kind == "console_log" }.fields["reason"])
+    }
+    @Test fun `unknown console number enum is rejected under READOUT`() = runTest {
+        rejected(delta().copy(console = WatchConsoleReadout(numbers = listOf(WatchNumber("UNKNOWN", 1.0)))))
+        assertEquals("READOUT", diagnostics.events.single { it.kind == "console_log" }.fields["reason"])
     }
     @Test fun `missing effort is rejected`() = runTest { rejected(delta().copy(effort = "")) }
     @Test fun `GPS distance source is rejected`() = runTest {

@@ -24,9 +24,23 @@ import kotlinx.coroutines.flow.update
  * `revision` so the screens' reconcile-on-next-snapshot logic has something
  * real to reconcile against even with no phone attached.
  */
-class FakeWatchClient : WatchTrackerClient {
+class FakeWatchClient(initial: WatchSnapshot = CANNED) : WatchTrackerClient {
 
-    private val state = MutableStateFlow(CANNED)
+    private val state = MutableStateFlow(initial)
+    private val console = MutableStateFlow(cloud.trotter.log.strength.wear.ui.console.ConsoleLocalState())
+    override fun consoleStateFlow() = console
+    override fun writeConsoleDraft(draft: cloud.trotter.log.strength.wear.ui.console.ConsoleDraft) {
+        console.value = console.value.copy(draft = draft)
+    }
+    override fun markConsoleOutcomeSeen(stamp: Long) {
+        console.update { local -> local.copy(receipt = local.receipt?.let { if (it.delta.stamp == stamp) it.copy(seen = true) else it }) }
+    }
+    override fun sendConsole(delta: cloud.trotter.log.strength.domain.sync.ConsoleDelta, onQueued: (Long) -> Unit, onFailure: () -> Unit) {
+        val unit = console.value.draft?.hints?.distanceUnit ?: "mi"
+        console.value = cloud.trotter.log.strength.wear.ui.console.ConsoleLocalState(
+            receipt = cloud.trotter.log.strength.wear.ui.console.ConsoleReceipt(delta, unit))
+        onQueued(delta.stamp)
+    }
 
     override fun snapshotFlow(): StateFlow<WatchSnapshot> = state
 

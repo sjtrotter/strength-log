@@ -1,0 +1,86 @@
+package cloud.trotter.log.strength.wear.data
+
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.*
+import cloud.trotter.log.strength.domain.sync.WatchConsoleOutcome
+import cloud.trotter.log.strength.wear.ui.console.*
+import java.io.File
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.test.runTest
+import kotlin.test.*
+
+class ConsoleStoreTest {
+    private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private val stateFile = File.createTempFile("console-store", ".preferences_pb").also { it.delete() }
+    private val disk = PreferenceDataStoreFactory.create(scope = scope) { stateFile }
+    private val restoredScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private suspend fun restoredStore(): PendingEditStore {
+        scope.coroutineContext.job.cancelAndJoin()
+        return PendingEditStore(PreferenceDataStoreFactory.create(scope = restoredScope) { stateFile })
+    }
+    private var edits = 0
+    private var failBeforeEdit = false
+    private val controlled = object : DataStore<Preferences> {
+        override val data = disk.data
+        override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences {
+            edits++
+            if (failBeforeEdit) throw CancellationException("process died before commit")
+            return disk.updateData(transform)
+        }
+    }
+    private val store = PendingEditStore(controlled)
+    @AfterTest fun close() { scope.cancel(); restoredScope.cancel() }
+
+    @Test fun `Save writes queue clears draft and writes receipt in exactly one edit`() = runTest {
+        val draft = savableConsoleDraft()
+        store.writeConsoleDraft(draft)
+        val before = edits
+        val delta = draft.delta(1_800_000_000_000)
+        val receipt = store.saveConsole(delta)
+        assertEquals(before + 1, edits)
+        val state = store.consoleStateFlow().first()
+        assertNull(state.draft)
+        assertEquals(receipt, state.receipt)
+        assertEquals(listOf(delta), store.allConsole())
+        assertEquals(1, store.countFlow().first())
+        val restored = restoredStore()
+        assertNull(restored.consoleStateFlow().first().draft)
+        assertEquals(listOf(delta), restored.allConsole())
+        // Even a stale Activity replay cannot stamp another session after death.
+        assertEquals(receipt, restored.saveConsole(delta.copy(stamp = delta.stamp + 1)))
+        assertEquals(listOf(delta), restored.allConsole())
+        restored.writeConsoleDraft(draft)
+        assertNull(restored.consoleStateFlow().first().draft)
+    }
+    @Test fun `death before the edit retains the draft and queues nothing`() = runTest {
+        val draft = savableConsoleDraft()
+        store.writeConsoleDraft(draft)
+        failBeforeEdit = true
+        assertFailsWith<CancellationException> { store.saveConsole(draft.delta(1_800_000_000_000)) }
+        val restored = restoredStore()
+        assertEquals(draft, restored.consoleStateFlow().first().draft)
+        assertTrue(restored.allConsole().isEmpty())
+        assertNull(restored.consoleStateFlow().first().receipt)
+    }
+    @Test fun `draft drops on plan or day change while receipt waits for a displayed outcome`() = runTest {
+        val snapshot = consoleSnapshot()
+        store.writeConsoleDraft(savableConsoleDraft())
+        store.reconcileAgainst(snapshot.copy(planId = 2))
+        assertNull(store.consoleStateFlow().first().draft)
+        store.writeConsoleDraft(savableConsoleDraft())
+        store.reconcileAgainst(snapshot.copy(day = snapshot.day.copy(dayId = "B")))
+        assertNull(store.consoleStateFlow().first().draft)
+        store.writeConsoleDraft(savableConsoleDraft())
+        val delta = consoleDelta()
+        store.saveConsole(delta)
+        val next = snapshot.copy(suggestedDayId = "B", day = snapshot.day.copy(dayId = "B"), consoleOutcomes = listOf(WatchConsoleOutcome(delta.stamp, "ACCEPTED")))
+        store.reconcileAgainst(next)
+        assertTrue(store.allConsole().isEmpty())
+        assertEquals("ACCEPTED", store.consoleStateFlow().first().receipt!!.outcome)
+        store.reconcileAgainst(next.copy(consoleOutcomes = emptyList()))
+        assertNotNull(store.consoleStateFlow().first().receipt)
+        store.markConsoleOutcomeSeen(delta.stamp, next)
+        assertNull(store.consoleStateFlow().first().receipt)
+    }
+}

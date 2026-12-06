@@ -1,0 +1,185 @@
+package cloud.trotter.log.strength.wear.ui.console
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
+import android.view.HapticFeedbackConstants
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
+import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
+import androidx.wear.compose.material3.*
+import androidx.wear.compose.material3.lazy.rememberTransformationSpec
+import androidx.wear.compose.material3.lazy.transformedHeight
+import cloud.trotter.log.strength.domain.cardio.ConsolePickers
+import cloud.trotter.log.strength.domain.model.MachineNumber
+import cloud.trotter.log.strength.domain.units.DistanceUnit
+import cloud.trotter.log.strength.domain.units.WeightStepper
+import cloud.trotter.log.strength.wear.ui.DialCopy
+import cloud.trotter.log.strength.wear.ui.rememberCrownModifier
+import cloud.trotter.log.strength.wear.R
+import cloud.trotter.log.strength.wear.theme.WearConsoleChoiceTheme
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+/** Every combination is a prefix of a canonical option, including the upper-bound fraction. */
+internal data class ConsolePickerSpec(
+    val ticks: List<Int>, val divisors: List<Int>, val initial: Int, val nullable: Boolean,
+    val scale: Double = 1.0, val separator: String = "", val suffix: String = "",
+) {
+    fun digits(tick: Int): List<Int> = divisors.mapIndexed { index, divisor ->
+        tick / divisor % if (index == 0) Int.MAX_VALUE else divisors[index - 1] / divisor
+    }
+    fun options(column: Int, prefix: List<Int>): List<Int> = ticks.asSequence().map(::digits)
+        .filter { it.take(column) == prefix }.map { it[column] }.distinct().toList()
+    fun display(tick: Int): Double = tick / scale
+}
+
+internal fun consolePickerSpec(draft: ConsoleDraft, key: String): ConsolePickerSpec {
+    val outcome = draft.outcome()
+    fun spec(values: List<Int>, divisors: List<Int>, current: Int?, nullable: Boolean = true,
+             scale: Double = 1.0, separator: String = "", suffix: String = ""): ConsolePickerSpec {
+        val seed = current ?: values[values.size / 2]
+        return ConsolePickerSpec(values, divisors, values.minBy { abs(it - seed) }, nullable, scale, separator, suffix)
+    }
+    return when (key) {
+        TIME -> spec((0..(180 * 60 + 59)).toList(), listOf(60, 1), draft.seconds, false, separator = ":")
+        DISTANCE, AT_GOAL -> {
+            val current = if (key == DISTANCE) {
+                if (draft.distanceEdited) draft.distance else outcome.total?.value
+            } else if (draft.atGoalEdited) draft.atGoal else outcome.atGoal?.value
+            val metres = draft.unit == DistanceUnit.M
+            val scale = if (metres) 0.1 else 100.0
+            spec(ConsolePickers.distanceOptions(draft.unit).map { (it * scale).roundToInt() }, listOf(100, 1),
+                current?.let { (draft.unit.fromMetres(it) * scale).roundToInt() }, scale = scale,
+                separator = if (metres) "" else ".", suffix = if (metres) "0 m" else draft.unit.symbol)
+        }
+        STEPS -> spec(ConsolePickers.stepsOptions().map { it / 10 }, listOf(100, 10, 1),
+            outcome.console.steps?.div(10), scale = 0.1, suffix = "0")
+        else -> {
+            val number = MachineNumber.valueOf(key)
+            val values = ConsolePickers.options(number, draft.unit)
+            val scale = when (number) { MachineNumber.SPEED -> 10.0; MachineNumber.INCLINE -> 2.0; else -> 1.0 }
+            val current = draft.numbers[number]?.let { if (number == MachineNumber.SPEED) it * draft.unit.fromMetres(1) else it }
+            val divisors = when (number) { MachineNumber.SPLIT -> listOf(60, 1); MachineNumber.FLOORS -> listOf(1000, 100, 10, 1); else -> listOf(1) }
+            spec(values.map { (it * scale).roundToInt() }, divisors, current?.let { (it * scale).roundToInt() }, scale = scale,
+                separator = if (number == MachineNumber.SPLIT) ":" else "")
+        }
+    }
+}
+
+internal fun ConsoleDraft.picked(key: String, value: Double?): ConsoleDraft = when (key) {
+    TIME -> copy(seconds = requireNotNull(value).roundToInt())
+    ROUNDS -> copy(rounds = requireNotNull(value).roundToInt().coerceIn(0, requireNotNull(roundCount)))
+    DISTANCE -> copy(distance = value?.let(unit::toMetres), distanceEdited = true)
+    AT_GOAL -> copy(atGoal = value?.let(unit::toMetres), atGoalEdited = true)
+    STEPS -> copy(steps = value?.roundToInt(), stepsEdited = true)
+    else -> pickNumber(MachineNumber.valueOf(key), value)
+}
+
+@Composable
+internal fun ConsoleEditor(draft: ConsoleDraft, field: String, copy: DialCopy, onDone: (ConsoleDraft) -> Unit) {
+    val title = consoleRows(draft, copy).first { it.key == field }.label
+    if (field == ROUNDS) {
+        RoundsStepper(draft, copy, onDone)
+        return
+    }
+    val spec = remember(draft, field) { consolePickerSpec(draft, field) }
+    var selectedColumn by rememberSaveable(field) { mutableIntStateOf(0) }
+    val states = mutableListOf<PickerState>()
+    val columns = mutableListOf<List<Int>>()
+    val prefix = mutableListOf<Int>()
+    var blank = false
+    spec.divisors.indices.forEach { column ->
+        val options = spec.options(column, prefix)
+        columns += options
+        val offset = if (column == 0 && spec.nullable) 1 else 0
+        val initial = options.indexOf(spec.digits(spec.initial)[column]).coerceAtLeast(0) + offset
+        val state = rememberPickerState(initialNumberOfOptions = options.size + offset, initiallySelectedIndex = initial, shouldRepeatOptions = false)
+        SideEffect { state.numberOfOptions = options.size + offset }
+        states += state
+        val index = (state.selectedOptionIndex - offset).coerceIn(options.indices)
+        prefix += options[index]
+        if (column == 0 && offset == 1 && state.selectedOptionIndex == 0) blank = true
+    }
+    val tick = prefix.zip(spec.divisors).sumOf { (digit, divisor) -> digit * divisor }
+    val value = if (blank) null else spec.display(tick)
+    ConsoleEditorFrame(title, copy, onDone = { onDone(draft.picked(field, value)) }) {
+        val width = LocalConfiguration.current.screenWidthDp.dp * 0.76f
+        val height = LocalConfiguration.current.screenHeightDp.dp * 0.43f
+        PickerGroup(selectedPickerState = states[selectedColumn], autoCenter = false,
+            modifier = Modifier.width(width).height(height).testTag("console-picker-group")) {
+            states.forEachIndexed { column, state ->
+                if (column > 0 && spec.separator.isNotEmpty()) ConsoleText(spec.separator)
+                val offset = if (column == 0 && spec.nullable) 1 else 0
+                PickerGroupItem(pickerState = state, selected = selectedColumn == column,
+                    onSelected = { selectedColumn = column },
+                    contentDescription = { "$title ${column + 1}" },
+                    modifier = Modifier.width(width / (states.size + if (spec.suffix.isNotEmpty()) 1 else 0)).fillMaxHeight().testTag("console-picker-$column"),
+                    option = { index, _ ->
+                        val text = if (index < offset) NONE else {
+                            val digit = columns[column][(index - offset).coerceIn(columns[column].indices)]
+                            if (spec.divisors.size == 1) WeightStepper.format(digit / spec.scale)
+                            else if (column > 0 && spec.divisors[column - 1] / spec.divisors[column] == 100) "%02d".format(digit)
+                            else if (spec.separator == ":" && column > 0) "%02d".format(digit) else digit.toString()
+                        }
+                        Text(text, style = MaterialTheme.typography.numeralSmall, maxLines = 1)
+                    })
+            }
+            if (spec.suffix.isNotEmpty()) ConsoleText(spec.suffix)
+        }
+    }
+}
+
+@Composable
+internal fun RoundsStepper(draft: ConsoleDraft, copy: DialCopy, onDone: (ConsoleDraft) -> Unit) {
+    val count = requireNotNull(draft.roundCount)
+    var value by rememberSaveable { mutableIntStateOf(draft.rounds ?: count) }
+    val fewerRounds = stringResource(R.string.console_fewer_rounds)
+    val moreRounds = stringResource(R.string.console_more_rounds)
+    val view = LocalView.current
+    ConsoleEditorFrame(copy.rounds, copy, onDone = { onDone(draft.copy(rounds = value)) }) {
+        val crown = rememberCrownModifier(true) { detents ->
+            val next = (value + detents).coerceIn(0, count)
+            repeat(abs(next - value)) { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+            value = next
+        }
+        WearConsoleChoiceTheme { Stepper(value = value, onValueChange = { value = it }, valueProgression = 0..count,
+            modifier = Modifier.fillMaxWidth().then(crown).semantics {
+                progressBarRangeInfo = ProgressBarRangeInfo(value.toFloat(), 0f..count.toFloat(), count - 1)
+                setProgress { picked -> value = picked.roundToInt().coerceIn(0, count); true }
+            }.height(LocalConfiguration.current.screenHeightDp.dp * 0.64f).testTag("console-rounds-stepper"),
+            decreaseIcon = { Text("−", modifier = Modifier.semantics { contentDescription = fewerRounds }) },
+            increaseIcon = { Text("+", modifier = Modifier.semantics { contentDescription = moreRounds }) }) {
+            Text(copy.ofRounds(value, count), style = MaterialTheme.typography.numeralMedium,
+                maxLines = 1, modifier = Modifier.testTag("console-rounds-value"))
+        } }
+    }
+}
+
+@Composable
+private fun ConsoleEditorFrame(title: String, copy: DialCopy, onDone: () -> Unit, content: @Composable () -> Unit) {
+    val state = rememberTransformingLazyColumnState()
+    val transformation = rememberTransformationSpec()
+    ScreenScaffold(scrollState = state, contentPadding = consolePadding(),
+        edgeButton = { EdgeButton(onClick = onDone, modifier = Modifier.testTag("console-done")) { ConsoleText(copy.editorDone) } }) { padding ->
+        TransformingLazyColumn(state = state, contentPadding = padding, rotaryScrollableBehavior = null,
+            modifier = Modifier.fillMaxSize().testTag("console-editor")) {
+            item {
+                ListHeader(modifier = Modifier.transformedHeight(this, transformation).testTag("console-first"),
+                    transformation = SurfaceTransformation(transformation)) { ConsoleText(title) }
+            }
+            item { Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { content() } }
+        }
+    }
+}

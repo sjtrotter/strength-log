@@ -26,6 +26,7 @@ import cloud.trotter.log.strength.domain.sync.WatchExercise
 import cloud.trotter.log.strength.domain.sync.WatchSet
 import cloud.trotter.log.strength.domain.sync.WatchSnapshot
 import cloud.trotter.log.strength.wear.theme.WearTrackerTheme
+import org.junit.Before
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -36,6 +37,11 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class DialSemanticsTest {
+    @Before
+    fun requestedWindowSize() {
+        System.setProperty("robolectric.windowManager.useRequestedSize", "true")
+    }
+
 
     @get:Rule
     val composeTestRule = createComposeRule()
@@ -348,7 +354,7 @@ class DialSemanticsTest {
             DialTap.TICK -> DialScreen.LIFTING
             DialTap.SKIP_REST -> DialScreen.REST
             DialTap.DISMISS -> DialScreen.DAY_DONE
-            DialTap.START_CARDIO, DialTap.CARDIO_SET -> DialScreen.CARDIO_OFFER
+            DialTap.START_CARDIO, DialTap.CARDIO_SET, DialTap.OPEN_CONSOLE -> DialScreen.CARDIO_OFFER
         },
         accentIndex = 0,
         cycle = emptyList(),
@@ -393,6 +399,7 @@ class DialSemanticsTest {
     ))
 
     private val clickLabels = mapOf(
+        DialTap.OPEN_CONSOLE to "Log console numbers",
         DialTap.OPEN_WORKOUT to "open workout",
         DialTap.START_SET to "start set",
         DialTap.TICK to "log set",

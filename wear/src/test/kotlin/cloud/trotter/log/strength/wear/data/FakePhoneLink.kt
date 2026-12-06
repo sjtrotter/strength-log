@@ -53,6 +53,9 @@ internal class FakePhoneLink(private val clockMillis: () -> Long = { 0L }) : Pho
     private val peakInFlight = AtomicInteger()
     private val failedSends = AtomicInteger()
 
+    val sentConsole: List<cloud.trotter.log.strength.domain.sync.ConsoleDelta>
+        get() = bytesOn(WearSyncPaths.CONSOLE).map(SyncCodec::decodeConsole)
+
     val sentDeltas: List<SetEditDelta>
         get() = bytesOn(WearSyncPaths.SET_EDIT).map(SyncCodec::decodeDelta)
 

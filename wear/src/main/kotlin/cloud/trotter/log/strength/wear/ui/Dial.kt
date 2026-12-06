@@ -655,6 +655,7 @@ private fun Modifier.discGestures(
     val clearDistanceLabel = stringResource(R.string.dial_clear_distance_action)
     val clickLabel = when (state.tap) {
         DialTap.NONE -> null
+        DialTap.OPEN_CONSOLE -> stringResource(R.string.console_open)
         DialTap.OPEN_WORKOUT -> stringResource(R.string.dial_open_workout_action)
         DialTap.START_SET -> stringResource(R.string.dial_start_set_action)
         DialTap.TICK -> stringResource(R.string.dial_log_set_action)

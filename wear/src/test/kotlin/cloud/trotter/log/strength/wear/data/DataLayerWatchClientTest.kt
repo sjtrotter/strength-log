@@ -40,6 +40,58 @@ import kotlinx.coroutines.withTimeout
  * everything in turn. [eventually] is the price of that.
  */
 class DataLayerWatchClientTest {
+    @Test
+    fun `console is re-sent on reconnect with identical frozen bytes and settles only on its stamp`() = runBlocking {
+        val queue = store()
+        val draft = cloud.trotter.log.strength.wear.ui.console.savableConsoleDraft()
+        val delta = cloud.trotter.log.strength.wear.ui.console.consoleDelta()
+        queue.writeConsoleDraft(draft)
+        val snapshot = cloud.trotter.log.strength.wear.ui.console.consoleSnapshot()
+        val link = FakePhoneLink().apply { cached = snapshot; sendSucceeds = false }
+        val client = watchClient(link, queue)
+        eventually("snapshot installed") { client.snapshotFlow().first().revision == 1L }
+        eventually("reconnect listener") { link.reachability.subscriptionCount.value > 0 }
+        val queued = CompletableDeferred<Long>()
+        client.sendConsole(delta, onQueued = { queued.complete(it) }, onFailure = { error("unexpected enqueue failure") })
+        assertEquals(delta.stamp, withTimeout(TIMEOUT_MILLIS) { queued.await() })
+        eventually("offline send attempted") { link.failedSendCount > 0 }
+        assertEquals(listOf(delta), queue.allConsole())
+        assertEquals(null, queue.consoleStateFlow().first().draft)
+        link.sendSucceeds = true
+        link.reachability.emit(true)
+        eventually("console re-sent") { link.sentConsole.isNotEmpty() }
+        assertEquals(delta, link.sentConsole.last())
+        link.reachability.emit(true)
+        eventually("identical retry") { link.sentConsole.size >= 2 }
+        assertTrue(link.sentConsole.all { cloud.trotter.log.strength.domain.sync.SyncCodec.encodeConsole(it).contentEquals(
+            cloud.trotter.log.strength.domain.sync.SyncCodec.encodeConsole(delta)) })
+        eventually("snapshot listener") { link.snapshotEvents.subscriptionCount.value > 0 }
+        link.snapshotEvents.emit(snapshot.copy(revision = 2, consoleOutcomes = listOf(
+            cloud.trotter.log.strength.domain.sync.WatchConsoleOutcome(delta.stamp, "ACCEPTED"))))
+        eventually("console acknowledgment") { queue.allConsole().isEmpty() }
+        assertTrue(warnings.isEmpty(), "unexpected warnings: $warnings")
+    }
+
+
+    @Test
+    fun `rapid console mutations commit in tap order before Save`() = runBlocking {
+        val queue = store()
+        val link = FakePhoneLink().apply { cached = cloud.trotter.log.strength.wear.ui.console.consoleSnapshot() }
+        val client = watchClient(link, queue)
+        eventually("console snapshot installed") { client.snapshotFlow().first().revision == 1L }
+        val blank = cloud.trotter.log.strength.wear.ui.console.consoleDraft()
+        val ready = blank.copy(seconds = 1800, effort = cloud.trotter.log.strength.domain.progression.CardioEffort.HARD)
+        client.writeConsoleDraft(blank)
+        client.writeConsoleDraft(blank.copy(seconds = 1700))
+        client.writeConsoleDraft(ready)
+        val delta = ready.delta(1_800_000_000_000)
+        val queued = CompletableDeferred<Long>()
+        client.sendConsole(delta, { queued.complete(it) }, { error("Save overtook the draft mirror") })
+        assertEquals(delta.stamp, withTimeout(TIMEOUT_MILLIS) { queued.await() })
+        assertEquals(listOf(delta), queue.allConsole())
+        assertEquals(null, queue.consoleStateFlow().first().draft)
+        assertTrue(warnings.isEmpty(), "unexpected warnings: $warnings")
+    }
 
     /** Stands in for StrengthLogWearApp.appScope — outlives every "Activity" below. */
     private val appScope = CoroutineScope(Dispatchers.Default + SupervisorJob())

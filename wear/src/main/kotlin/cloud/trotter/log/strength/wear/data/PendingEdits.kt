@@ -1,5 +1,6 @@
 package cloud.trotter.log.strength.wear.data
 
+import cloud.trotter.log.strength.domain.sync.ConsoleDelta
 import cloud.trotter.log.strength.domain.sync.ExerciseSwapDelta
 import cloud.trotter.log.strength.domain.sync.CardioDelta
 import cloud.trotter.log.strength.domain.sync.SetEditDelta
@@ -52,6 +53,11 @@ import kotlin.math.abs
  * can't confirm.
  */
 object PendingEdits {
+    /** A logged session is not an acknowledgment of this console entry. */
+    fun reconcileConsole(pending: List<ConsoleDelta>, snapshot: WatchSnapshot) =
+        pending.filter { delta -> delta.stamp !in snapshot.cardioAckedStamps &&
+            snapshot.consoleOutcomes.none { it.stamp == delta.stamp } }
+
 
     /**
      * Cardio settles only on stamps the phone processed, so out-of-order

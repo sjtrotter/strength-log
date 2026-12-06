@@ -1,5 +1,8 @@
 package cloud.trotter.log.strength.wear.ui
 
+import cloud.trotter.log.strength.wear.ui.console.*
+import cloud.trotter.log.strength.domain.sync.ConsoleDelta
+import androidx.compose.runtime.saveable.Saver
 import android.Manifest
 import android.content.Intent
 import android.net.Uri
@@ -23,6 +26,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.mapSaver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -70,15 +74,11 @@ private val LIVE_SCREENS = setOf(
 
 /**
  * Root composable: swaps in [AmbientDial] while the system reports ambient mode,
- * and otherwise shows the dial — the one
- * screen the whole workout happens on (brief §1).
+ * and otherwise shows the workout dial or its machine console form.
  *
- * Every state the watch can be in is that same dial: waiting for the phone
- * ([LoadingDial]), a day with no program yet (the dashed disc [dialUiState]
- * already produces), the workout, and ambient. There are no lists and no
- * destinations — the dial re-renders in place — but there are two faces (v3 §3),
- * and the platform's own dismiss gesture is what moves between them: back out of
- * the workout face, then out of the app.
+ * Execution stays on the dial's two faces. Machine console entry is a form reached
+ * from the machine face; platform dismiss returns through its editors and list,
+ * keeping the draft. The root retains both kinds of state through ambient.
  */
 @Composable
 fun WearApp(
@@ -94,6 +94,94 @@ fun WearApp(
     val pendingCount by client.pendingCountFlow().collectAsState(initial = 0)
     val pendingExercises by client.pendingExercisesFlow().collectAsState(initial = emptySet())
     val pendingSwaps by client.pendingSwapsFlow().collectAsState(initial = emptySet())
+    val consoleLocal by client.consoleStateFlow().collectAsState(initial = null)
+    val consoleScreens = rememberSaveableStateHolder()
+    var consoleNavigationId by rememberSaveable { mutableLongStateOf(0L) }
+    var consoleScreen by rememberSaveable { mutableStateOf(DIAL) }
+    var consoleDraft by rememberSaveable(stateSaver = Saver<ConsoleDraft?, String>(
+        save = { it?.encode() }, restore = { ConsoleDraft.decode(it) },
+    )) { mutableStateOf<ConsoleDraft?>(null) }
+    var consoleRestored by remember(client) { mutableStateOf(false) }
+    var consoleAttempt by rememberSaveable { mutableStateOf<String?>(null) }
+    var consoleSaveFailed by rememberSaveable { mutableStateOf(false) }
+    var consoleSaving by remember { mutableStateOf(false) }
+    val consoleLifecycle by androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+    val consoleReceipt = consoleLocal?.receipt?.let { receipt -> snapshot?.let(receipt::reconcile) }
+    LaunchedEffect(consoleLocal, snapshot?.planId, snapshot?.day?.dayId) {
+        val local = consoleLocal ?: return@LaunchedEffect
+        val snap = snapshot ?: return@LaunchedEffect
+        if (!consoleRestored) {
+            // Store wins over a saved bundle, including death immediately after enqueue.
+            consoleDraft = local.draft?.takeIf { it.belongsTo(snap) }
+            consoleRestored = true
+            val attempt = consoleAttempt?.let { SyncCodec.decodeConsoleQueue(it).single() }
+            if (consoleDraft == null || (attempt != null && (attempt.planId != snap.planId || attempt.dayId != snap.day.dayId))) {
+                consoleAttempt = null
+                consoleSaveFailed = false
+            }
+        }
+        if (local.receipt != null && local.receipt.delta.planId == consoleDraft?.planId && local.receipt.delta.dayId == consoleDraft?.dayId) {
+            consoleDraft = null
+            consoleScreen = DIAL
+            consoleAttempt = null
+            consoleSaving = false
+        }
+        if (consoleDraft?.belongsTo(snap) == false) {
+            consoleDraft = null
+            consoleScreen = DIAL
+            consoleAttempt = null
+            consoleSaveFailed = false
+            consoleSaving = false
+        }
+        if (consoleDraft == null) consoleScreen = DIAL
+    }
+    fun changeConsoleDraft(draft: ConsoleDraft) {
+        if (draft != consoleDraft) {
+            consoleAttempt = null
+            consoleSaveFailed = false
+        }
+        consoleDraft = draft
+        client.writeConsoleDraft(draft)
+    }
+    fun saveConsole() {
+        if (consoleSaving) return
+        val draft = consoleDraft ?: return
+        if (!draft.canSave) return
+        val frozen = consoleAttempt ?: SyncCodec.encodeConsoleQueue(listOf(draft.delta(System.currentTimeMillis()))).also { consoleAttempt = it }
+        consoleSaving = true
+        consoleSaveFailed = false
+        client.sendConsole(SyncCodec.decodeConsoleQueue(frozen).single(), onQueued = {
+            if (consoleAttempt == frozen) {
+                consoleDraft = null
+                consoleScreen = DIAL
+                consoleAttempt = null
+                consoleSaving = false
+            }
+        }, onFailure = {
+            if (consoleAttempt == frozen) {
+                consoleSaving = false
+                consoleSaveFailed = true
+                consoleScreen = DIAL
+            }
+        })
+    }
+    fun openConsole() {
+        val snap = snapshot ?: return
+        if (!consoleRestored || consoleReceipt != null) return
+        if (consoleSaveFailed && consoleAttempt != null) { saveConsole(); return }
+        val draft = consoleDraft ?: ConsoleDraft.create(snap)?.also { consoleNavigationId++ } ?: return
+        changeConsoleDraft(draft)
+        consoleScreen = LIST
+    }
+    LaunchedEffect(consoleReceipt?.delta?.stamp, consoleReceipt?.outcome, isAmbient, consoleScreen, consoleLifecycle) {
+        val receipt = consoleReceipt ?: return@LaunchedEffect
+        if (!isAmbient && consoleScreen == DIAL && receipt.outcome != null && !receipt.seen &&
+            consoleLifecycle.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+            androidx.compose.runtime.withFrameNanos { }
+            // Mark only a foreground frame; a background sync must not consume an unseen receipt.
+            client.markConsoleOutcomeSeen(receipt.delta.stamp)
+        }
+    }
     val dayId = snapshot?.day?.dayId
     var localSessionStartedAtMillis by rememberSaveable(snapshot?.planId, dayId, snapshot?.runId) { mutableLongStateOf(0L) }
     val context = LocalContext.current
@@ -423,8 +511,17 @@ fun WearApp(
                     burnInProtectionRequired = burnInProtectionRequired,
                     deviceHasLowBitAmbient = deviceHasLowBitAmbient,
                 )
+                consoleScreen != DIAL && consoleDraft != null && consoleRestored -> consoleScreens.SaveableStateProvider(consoleNavigationId) { ConsoleFlow(
+                    draft = requireNotNull(consoleDraft), screen = consoleScreen, dayIndex = snap.day.accentIndex,
+                    copy = rememberDialCopy(), saving = consoleSaving, onScreen = { consoleScreen = it },
+                    onDraft = ::changeConsoleDraft, onSave = ::saveConsole,
+                ) }
                 else -> WorkoutDial(
                     snap = snap,
+                    consoleDraft = consoleDraft,
+                    consoleReceipt = consoleLocal?.receipt,
+                    consoleSaveFailed = consoleSaveFailed,
+                    onOpenConsole = ::openConsole,
                     cardioAnchors = cardioAnchors,
                     cardioSets = cardioSets,
                     onCardioSetTap = ::tapCardioSet,
@@ -499,6 +596,10 @@ private const val PHONE_PLAY_LISTING =
 @Composable
 private fun WorkoutDial(
     snap: WatchSnapshot,
+    consoleDraft: ConsoleDraft?,
+    consoleReceipt: ConsoleReceipt?,
+    consoleSaveFailed: Boolean,
+    onOpenConsole: () -> Unit,
     cardioAnchors: CardioAnchors?,
     cardioSets: CardioSetState?,
     onCardioSetTap: () -> Unit,
@@ -744,6 +845,9 @@ private fun WorkoutDial(
 
     val inputs = DialInputs(
         snapshot = snap,
+        consoleDraft = consoleDraft,
+        consoleReceipt = consoleReceipt,
+        consoleSaveFailed = consoleSaveFailed,
         exerciseIndex = exerciseIndex,
         phase = if (lifting) SetPhase.LIFTING else SetPhase.READY,
         face = face,
@@ -941,6 +1045,7 @@ private fun WorkoutDial(
             modifier = Modifier.fillMaxSize().background(Background).then(swipeLeft),
             onTap = {
                 when (state.tap) {
+                    DialTap.OPEN_CONSOLE -> onOpenConsole()
                     DialTap.OPEN_WORKOUT -> face = DialFace.WORKOUT
                     DialTap.START_SET -> startSet()
                     DialTap.TICK -> tick()
@@ -1180,5 +1285,5 @@ internal fun rememberDialCopy(): DialCopy {
             timesUp = timesUp,
             repAim = { repAim.format(it) },
         )
-    }
+    }.withConsoleCopy()
 }

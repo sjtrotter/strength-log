@@ -83,6 +83,10 @@ data class DialInputs(
     val timedRepDeadlineMillis: Long = 0L,
     val cardioSets: CardioSetState? = null,
     val bootCount: Int = 0,
+    val consoleDraft: cloud.trotter.log.strength.wear.ui.console.ConsoleDraft? = null,
+    val consoleReceipt: cloud.trotter.log.strength.wear.ui.console.ConsoleReceipt? = null,
+    val consoleSaveFailed: Boolean = false,
+
 )
 
 /**
@@ -160,6 +164,7 @@ fun roundLabel(round: RoundUiState): String =
 
 fun dialUiState(inputs: DialInputs, copy: DialCopy): DialUiState {
     val day = inputs.snapshot.day
+    if (inputs.consoleReceipt?.let { it.delta.planId == inputs.snapshot.planId } == true || inputs.consoleSaveFailed) return machineCardioDial(inputs, copy)
     val cardioRun = inputs.cardioSets?.reconcile(inputs.snapshot, inputs.nowWallMillis, inputs.nowElapsedMillis, inputs.bootCount)
     if (cardioRun != null) return cardioSetsDial(inputs, cardioRun)
     if (day.dayId.isBlank()) return nothingOnToday(inputs.snapshot, copy)
@@ -970,13 +975,39 @@ internal val cloud.trotter.log.strength.domain.sync.WatchSnapshot.machineCardio:
 
 private fun machineCardioDial(inputs: DialInputs, copy: DialCopy): DialUiState {
     val snapshot = inputs.snapshot
-    val block = snapshot.cardioBlock
+    val receipt = inputs.consoleReceipt?.takeIf { it.delta.planId == snapshot.planId }
+    val block = receipt?.delta?.block ?: snapshot.cardioBlock
     val title = block?.activity?.let(::cardioActivityLabel) ?: snapshot.cardio?.label.orEmpty()
     val prescription = block?.sets?.firstOrNull()?.let(::cardioPrescription) ?: snapshot.cardio?.label.orEmpty()
+    val outcome = receipt?.outcome ?: snapshot.consoleOutcomes.lastOrNull { it.stamp == receipt?.delta?.stamp }?.outcome
+    val time = receipt?.delta?.seconds?.let { cloud.trotter.log.strength.wear.ui.console.consoleClock(it) }
+    val distance = receipt?.let { saved -> saved.metres?.let { metres ->
+        val unit = cloud.trotter.log.strength.domain.units.DistanceUnit.entries.first { it.symbol == saved.unit }
+        if (unit == cloud.trotter.log.strength.domain.units.DistanceUnit.M) "$metres m" else java.lang.String.format(java.util.Locale.US, "%.2f %s", unit.fromMetres(metres), unit.symbol)
+    } }.orEmpty()
+    val label = when {
+        inputs.consoleSaveFailed -> copy.couldntSave
+        outcome == "ACCEPTED" -> copy.logged(time.orEmpty())
+        outcome == "DUPLICATE" -> copy.loggedOnPhone
+        outcome == "REJECTED" -> copy.couldntSave
+        receipt != null -> copy.savedOnWatch
+        inputs.consoleDraft != null -> copy.continueText.replaceFirstChar { it.titlecase() }
+        snapshot.consoleHints != null -> copy.log
+        else -> copy.logOnPhone
+    }
+    val bottom = when {
+        inputs.consoleSaveFailed -> copy.tapToRetry
+        outcome == "REJECTED" -> copy.logOnPhone
+        outcome == "DUPLICATE" -> ""
+        outcome == "ACCEPTED" -> distance
+        receipt != null -> listOfNotNull(time, distance.takeIf { it.isNotBlank() }).joinToString(" · ")
+        else -> prescription
+    }
     return DialUiState(screen = DialScreen.CARDIO_OFFER, accentIndex = snapshot.day.accentIndex,
         cycle = cycleSegments(snapshot), dayProgress = 0f, rounds = emptyList(), arc = null,
         topBand = BandContent(title, DialTone.ACCENT_BRIGHT),
-        bottomBand = BandContent(prescription, DialTone.SECONDARY),
-        disc = DiscContent(DiscStyle.FLAT, listOf(DiscLine(copy.logOnPhone, DialTextRole.DISC_LABEL, DialTone.PRIMARY))),
-        bloom = false, tap = DialTap.NONE, crown = DialCrown.NONE, hold = null)
+        bottomBand = BandContent(bottom, DialTone.SECONDARY),
+        disc = DiscContent(DiscStyle.FLAT, listOf(DiscLine(label, DialTextRole.DISC_LABEL, DialTone.PRIMARY))),
+        bloom = false, tap = if (inputs.consoleSaveFailed || (receipt == null && snapshot.consoleHints != null)) DialTap.OPEN_CONSOLE else DialTap.NONE,
+        crown = DialCrown.NONE, hold = null)
 }

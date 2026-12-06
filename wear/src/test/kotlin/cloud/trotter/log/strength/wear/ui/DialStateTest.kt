@@ -22,6 +22,36 @@ import kotlin.test.assertTrue
  * transition is a state pair rather than a click.
  */
 class DialStateTest {
+    @Test fun `console face follows hints draft receipt and every phone outcome`() {
+        val snap = cloud.trotter.log.strength.wear.ui.console.consoleSnapshot()
+        val draft = cloud.trotter.log.strength.wear.ui.console.savableConsoleDraft()
+        val delta = draft.delta(1_800_000_000_000)
+        val receipt = cloud.trotter.log.strength.wear.ui.console.ConsoleReceipt(delta, "mi")
+        val inputs = DialInputs(snap, 0, SetPhase.READY, DialFace.OVERVIEW, 0, null)
+        fun label(state: DialUiState) = state.disc.lines.flatMap { it.spans }.joinToString("") { it.text }
+        assertEquals("Log", label(dialUiState(inputs)))
+        assertEquals(DialTap.OPEN_CONSOLE, dialUiState(inputs).tap)
+        assertEquals("Continue", label(dialUiState(inputs.copy(consoleDraft = draft))))
+        val pending = dialUiState(inputs.copy(consoleReceipt = receipt))
+        assertEquals("Saved on watch", label(pending))
+        assertEquals("25:00 · 2.49 mi", pending.bottomBand?.text)
+        assertEquals(DialTap.NONE, pending.tap)
+        val moved = snap.copy(suggestedDayId = "B", day = snap.day.copy(dayId = "B"), cardioBlock = null, consoleHints = null)
+        listOf("ACCEPTED" to "Logged 25:00", "DUPLICATE" to "Logged on phone", "REJECTED" to "Couldn't save").forEach { (outcome, expected) ->
+            val state = dialUiState(inputs.copy(snapshot = moved.copy(consoleOutcomes = listOf(
+                cloud.trotter.log.strength.domain.sync.WatchConsoleOutcome(delta.stamp, outcome))), consoleReceipt = receipt))
+            assertEquals(expected, label(state))
+            assertEquals(DialTap.NONE, state.tap)
+            assertNull(state.arc)
+            assertNull(state.hold)
+            assertEquals(when (outcome) { "ACCEPTED" -> "2.49 mi"; "REJECTED" -> "Log on phone"; else -> "" }, state.bottomBand?.text)
+        }
+        val failure = dialUiState(inputs.copy(consoleSaveFailed = true, consoleDraft = draft))
+        assertEquals("Couldn't save", label(failure))
+        assertEquals("Tap to retry", failure.bottomBand?.text)
+        assertEquals(DialTap.OPEN_CONSOLE, failure.tap)
+    }
+
 
     @Test fun `machine cardio face is read-only`() {
         val spec = cloud.trotter.log.strength.domain.sync.WatchCardioSetSpec("WORK", "TIME", 1500)

@@ -138,9 +138,8 @@ abstract class ConsoleUiContract {
     }
     private fun assertEdgeLabel(tag: String, expected: String) {
         val button = compose.onNodeWithTag(tag).assertIsDisplayed()
-        // EdgeButton fades its text below 38dp even though the Text semantics remain.
-        // Require at least the smallest fully expanded labeled size (46dp + 6dp padding).
-        button.assertHeightIsAtLeast(52.dp)
+        // Enforce Wear's touch-target minimum as well as the label's measured layout.
+        button.assertHeightIsAtLeast(48.dp)
         val label = compose.onNode(hasText(expected) and hasAnyAncestor(hasTestTag(tag)), useUnmergedTree = true)
             .assertIsDisplayed().assertTextEquals(expected)
         assertUnclippedText(label)
@@ -158,8 +157,33 @@ abstract class ConsoleUiContract {
         circleContains(full)
     }
     private fun bottomOfList(tag: String, lastIndex: Int) {
-        compose.onNodeWithTag(tag).performScrollToIndex(lastIndex)
+        val list = compose.onNodeWithTag(tag).performScrollToIndex(lastIndex)
         settle()
+        // ScrollToIndex centers the last item; finish scrolling so EdgeButton can fully expand.
+        val distance = with(compose.density) { faceDp.dp.toPx() }
+        list.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, distance) }
+        settle()
+        val range = list.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+        assertEquals("$tag must be at its end", range.maxValue(), range.value(), 0.001f)
+    }
+    private fun assertSaveAtRest(expected: String) {
+        bottomOfList("console-list", 9)
+        // The scaffold intentionally shrinks Save while scrolling; only measure it at rest.
+        compose.onNodeWithTag("console-save").assertHeightIsEqualTo(56.dp)
+        assertEdgeLabel("console-save", expected)
+    }
+    private fun assertEditorControlsFit(tag: String) {
+        val controls = compose.onNodeWithTag(tag).assertIsDisplayed()
+        val bounds = controls.fetchSemanticsNode().boundsInRoot
+        val unclipped = controls.getUnclippedBoundsInRoot()
+        with(compose.density) {
+            assertEquals("$tag clips controls height", unclipped.height.toPx(), bounds.height, 1f)
+        }
+        val title = compose.onNodeWithTag("console-first").fetchSemanticsNode().boundsInRoot
+        val done = compose.onNodeWithTag("console-done").fetchSemanticsNode().boundsInRoot
+        assertTrue("$tag must clear title", bounds.top >= title.bottom - 1f)
+        assertTrue("$tag must clear Done", bounds.bottom <= done.top + 1f)
+        circleContains(bounds)
     }
 
     @Test fun consoleListClearsTimeAndEdgeAndEveryRowFitsRoundFace() {
@@ -178,12 +202,11 @@ abstract class ConsoleUiContract {
             settle()
             assertRowTextInsideCircle("console-effort-$effort")
         }
-        bottomOfList("console-list", 9)
+        assertSaveAtRest("Save")
         val last = compose.onNodeWithTag("console-effort-HARD").fetchSemanticsNode().boundsInRoot
         val save = compose.onNodeWithTag("console-save").fetchSemanticsNode().boundsInRoot
         assertTrue("Last radio must clear EdgeButton", last.bottom <= save.top + 1f)
         assertRowTextInsideCircle("console-effort-HARD")
-        assertEdgeLabel("console-save", "Save")
         capture("console-list-rpe")
     }
 
@@ -195,11 +218,11 @@ abstract class ConsoleUiContract {
         bottomOfList("console-list", 9)
         compose.onNodeWithTag("console-effort-GOOD").performClick()
         compose.onNodeWithTag("console-save").assertIsEnabled()
-        assertEdgeLabel("console-save", "Save")
+        assertSaveAtRest("Save")
         compose.runOnIdle { saving = true }
         settle()
         compose.onNodeWithTag("console-save").assertIsNotEnabled().assertTextContains("Saving…")
-        assertEdgeLabel("console-save", "Saving…")
+        assertSaveAtRest("Saving…")
         compose.onNodeWithTag("console-effort-GOOD").assertIsNotEnabled()
     }
 
@@ -256,6 +279,15 @@ abstract class ConsoleUiContract {
             settle()
             assertFirstClearsTime()
             assertEdgeLabel("console-done", "Done")
+            val (draft, field) = cases[next]
+            when (field) {
+                ROUNDS -> assertEditorControlsFit("console-rounds-stepper")
+                ADD -> Unit
+                else -> {
+                    assertEditorControlsFit("console-picker-group")
+                    assertPickerNumerals(consolePickerSpec(draft, field).divisors.size)
+                }
+            }
         }
     }
 
@@ -272,7 +304,7 @@ abstract class ConsoleUiContract {
         compose.onNodeWithTag("console-selected-numeral-0", useUnmergedTree = true).assertTextEquals("26")
         compose.onNodeWithTag("console-selected-numeral-1", useUnmergedTree = true).assertTextEquals("15")
         assertPickerNumerals()
-        circleContains(compose.onNodeWithTag("console-picker-group").fetchSemanticsNode().boundsInRoot)
+        assertEditorControlsFit("console-picker-group")
         capture("console-editor")
         val picker = compose.onNodeWithTag("console-picker-group").fetchSemanticsNode().boundsInRoot
         assertPickerNumerals()
@@ -284,15 +316,20 @@ abstract class ConsoleUiContract {
         assertEquals(1575, result?.seconds)
     }
 
-    private fun assertPickerNumerals() {
+    private fun assertPickerNumerals(columnCount: Int = 2) {
         val group = compose.onNodeWithTag("console-picker-group").fetchSemanticsNode().boundsInRoot
-        (0..1).forEach { column ->
+        (0 until columnCount).forEach { column ->
             val text = compose.onNodeWithTag("console-selected-numeral-$column", useUnmergedTree = true)
             text.assertIsDisplayed()
             assertUnclippedText(text)
             val numeral = text.fetchSemanticsNode().boundsInRoot
             circleContains(numeral)
             assertTrue("Numeral must fit the PickerGroup", numeral.left >= group.left - 1f && numeral.right <= group.right + 1f)
+            val full = text.getUnclippedBoundsInRoot()
+            with(compose.density) {
+                assertTrue("Numeral must fit the PickerGroup height", full.top.toPx() >= group.top - 1f && full.bottom.toPx() <= group.bottom + 1f)
+                assertEquals("Picker clips numeral height", full.height.toPx(), numeral.height, 1f)
+            }
         }
     }
 
@@ -320,6 +357,7 @@ abstract class ConsoleUiContract {
         // Check the same state as the render, after rotary input and the idle timeout.
         assertFirstClearsTime()
         assertEdgeLabel("console-done", "Done")
+        assertEditorControlsFit("console-rounds-stepper")
         capture("console-stepper")
         compose.onNodeWithTag("console-done").performClick()
         assertEquals(8, result?.rounds)

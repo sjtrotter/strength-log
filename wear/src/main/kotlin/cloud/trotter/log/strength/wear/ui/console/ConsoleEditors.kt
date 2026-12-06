@@ -236,7 +236,7 @@ private fun ConsoleEditorFrame(title: String, copy: DialCopy, doneEnabled: Boole
             }
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { content() }
             Spacer(Modifier.height(4.dp))
-            EdgeButton(onClick = onDone, enabled = doneEnabled, buttonSize = EdgeButtonSize.ExtraSmall,
+            EdgeButton(onClick = onDone, enabled = doneEnabled, buttonSize = EdgeButtonSize.Small,
                 modifier = Modifier.testTag("console-done")) { ConsoleText(copy.editorDone) }
         }
     }

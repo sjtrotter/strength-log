@@ -6,11 +6,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import android.view.HapticFeedbackConstants
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.setProgress
@@ -18,11 +20,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
-import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
+import androidx.compose.ui.text.style.TextAlign
 import androidx.wear.compose.material3.*
-import androidx.wear.compose.material3.lazy.rememberTransformationSpec
-import androidx.wear.compose.material3.lazy.transformedHeight
 import cloud.trotter.log.strength.domain.cardio.ConsolePickers
 import cloud.trotter.log.strength.domain.model.MachineNumber
 import cloud.trotter.log.strength.domain.units.DistanceUnit
@@ -183,6 +182,7 @@ internal fun ConsoleEditor(
     }
 }
 
+/** M3's full-screen vertical Stepper cannot share a small face with a clock, title and Done. */
 @Composable
 internal fun RoundsStepper(draft: ConsoleDraft, copy: DialCopy, onDone: (ConsoleDraft) -> Unit) {
     val count = requireNotNull(draft.roundCount)
@@ -190,42 +190,54 @@ internal fun RoundsStepper(draft: ConsoleDraft, copy: DialCopy, onDone: (Console
     val fewerRounds = stringResource(R.string.console_fewer_rounds)
     val moreRounds = stringResource(R.string.console_more_rounds)
     val view = LocalView.current
-    // The center slot of the compact stepper must also fit the scaled line height.
     val valueStyle = MaterialTheme.typography.numeralMedium.let { style ->
         if (LocalConfiguration.current.screenWidthDp <= 192) style.copy(fontSize = 20.sp, lineHeight = 20.sp) else style
     }
+    fun changeValue(next: Int) {
+        val bounded = next.coerceIn(0, count)
+        repeat(abs(bounded - value)) { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+        value = bounded
+    }
     ConsoleEditorFrame(copy.rounds, copy, onDone = { onDone(draft.copy(rounds = value)) }) {
         val crown = rememberCrownModifier(true) { detents ->
-            val next = (value + detents).coerceIn(0, count)
-            repeat(abs(next - value)) { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
-            value = next
+            changeValue(value + detents)
         }
-        WearConsoleChoiceTheme { Stepper(value = value, onValueChange = { value = it }, valueProgression = 0..count,
-            modifier = Modifier.fillMaxWidth().then(crown).semantics {
+        WearConsoleChoiceTheme { Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp).then(crown).semantics {
                 progressBarRangeInfo = ProgressBarRangeInfo(value.toFloat(), 0f..count.toFloat(), count - 1)
-                setProgress { picked -> value = picked.roundToInt().coerceIn(0, count); true }
-            }.height(LocalConfiguration.current.screenHeightDp.dp * 0.64f).testTag("console-rounds-stepper"),
-            decreaseIcon = { Text("−", modifier = Modifier.semantics { contentDescription = fewerRounds }) },
-            increaseIcon = { Text("+", modifier = Modifier.semantics { contentDescription = moreRounds }) }) {
+                setProgress { picked -> changeValue(picked.roundToInt()); true }
+            }.testTag("console-rounds-stepper"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            FilledTonalIconButton(onClick = { changeValue(value - 1) }, enabled = value > 0,
+                modifier = Modifier.size(48.dp).semantics { contentDescription = fewerRounds }) { Text("−") }
             Text(copy.ofRounds(value, count), style = valueStyle,
-                maxLines = 1, modifier = Modifier.testTag("console-rounds-value"))
+                maxLines = 1, textAlign = TextAlign.Center,
+                modifier = Modifier.weight(1f).testTag("console-rounds-value"))
+            FilledTonalIconButton(onClick = { changeValue(value + 1) }, enabled = value < count,
+                modifier = Modifier.size(48.dp).semantics { contentDescription = moreRounds }) { Text("+") }
         } }
     }
 }
 
 @Composable
 private fun ConsoleEditorFrame(title: String, copy: DialCopy, doneEnabled: Boolean = true, onDone: () -> Unit, content: @Composable () -> Unit) {
-    val state = rememberTransformingLazyColumnState()
-    val transformation = rememberTransformationSpec()
-    ScreenScaffold(scrollState = state, contentPadding = consolePadding(),
-        edgeButton = { EdgeButton(onClick = onDone, enabled = doneEnabled, modifier = Modifier.testTag("console-done")) { ConsoleText(copy.editorDone) } }) { padding ->
-        TransformingLazyColumn(state = state, contentPadding = padding, rotaryScrollableBehavior = null,
-            modifier = Modifier.fillMaxSize().testTag("console-editor")) {
-            item {
-                ListHeader(modifier = Modifier.transformedHeight(this, transformation).testTag("console-first"),
-                    transformation = SurfaceTransformation(transformation)) { ConsoleText(title) }
+    val clockHeight = with(LocalDensity.current) { TimeTextDefaults.timeTextStyle().fontSize.toDp() }
+    val clockClearance = TimeTextDefaults.ContentPadding.calculateTopPadding() + clockHeight + 8.dp
+    // The scaffold's edge slot sizes its button from a list's last-item offset. Editors
+    // do not scroll: measure Done normally, then give the controls the remaining space.
+    ScreenScaffold(contentPadding = consolePadding()) { padding ->
+        Column(Modifier.fillMaxSize().padding(top = maxOf(padding.calculateTopPadding(), clockClearance))
+            .testTag("console-editor"), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.fillMaxWidth().testTag("console-first"), contentAlignment = Alignment.Center) {
+                Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1,
+                    modifier = Modifier.widthIn(max = LocalConfiguration.current.screenWidthDp.dp * 0.76f).semantics { heading() })
             }
-            item { Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { content() } }
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { content() }
+            Spacer(Modifier.height(4.dp))
+            EdgeButton(onClick = onDone, enabled = doneEnabled, buttonSize = EdgeButtonSize.ExtraSmall,
+                modifier = Modifier.testTag("console-done")) { ConsoleText(copy.editorDone) }
         }
     }
 }

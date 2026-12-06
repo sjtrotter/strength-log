@@ -130,10 +130,32 @@ abstract class ConsoleUiContract {
         assertTrue(row.boundsInRoot.height > 0)
     }
     private fun assertFirstClearsTime() {
-        val time = compose.onNodeWithContentDescription("console-time", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val time = compose.onNodeWithContentDescription("console-time", useUnmergedTree = true)
+            .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val first = compose.onNodeWithTag("console-first").fetchSemanticsNode().boundsInRoot
         assertTrue("First row $first must clear actual TimeText $time", first.top >= time.bottom - 1f)
         assertRowTextInsideCircle("console-first")
+    }
+    private fun assertEdgeLabel(tag: String, expected: String) {
+        val button = compose.onNodeWithTag(tag).assertIsDisplayed()
+        // EdgeButton fades its text below 38dp even though the Text semantics remain.
+        // Require at least the smallest fully expanded labeled size (46dp + 6dp padding).
+        button.assertHeightIsAtLeast(52.dp)
+        val label = compose.onNode(hasText(expected) and hasAnyAncestor(hasTestTag(tag)), useUnmergedTree = true)
+            .assertIsDisplayed().assertTextEquals(expected)
+        assertUnclippedText(label)
+        val clipped = label.fetchSemanticsNode().boundsInRoot
+        val unclipped = label.getUnclippedBoundsInRoot()
+        val full = with(compose.density) {
+            Rect(unclipped.left.toPx(), unclipped.top.toPx(), unclipped.right.toPx(), unclipped.bottom.toPx())
+        }
+        assertEquals("$tag clips label width", full.width, clipped.width, 1f)
+        assertEquals("$tag clips label height", full.height, clipped.height, 1f)
+        val edge = button.fetchSemanticsNode().boundsInRoot
+        assertTrue("$tag label $full must fit inside button $edge",
+            full.left >= edge.left - 1f && full.right <= edge.right + 1f &&
+                full.top >= edge.top - 1f && full.bottom <= edge.bottom + 1f)
+        circleContains(full)
     }
     private fun bottomOfList(tag: String, lastIndex: Int) {
         compose.onNodeWithTag(tag).performScrollToIndex(lastIndex)
@@ -161,6 +183,7 @@ abstract class ConsoleUiContract {
         val save = compose.onNodeWithTag("console-save").fetchSemanticsNode().boundsInRoot
         assertTrue("Last radio must clear EdgeButton", last.bottom <= save.top + 1f)
         assertRowTextInsideCircle("console-effort-HARD")
+        assertEdgeLabel("console-save", "Save")
         capture("console-list-rpe")
     }
 
@@ -172,15 +195,75 @@ abstract class ConsoleUiContract {
         bottomOfList("console-list", 9)
         compose.onNodeWithTag("console-effort-GOOD").performClick()
         compose.onNodeWithTag("console-save").assertIsEnabled()
+        assertEdgeLabel("console-save", "Save")
         compose.runOnIdle { saving = true }
+        settle()
         compose.onNodeWithTag("console-save").assertIsNotEnabled().assertTextContains("Saving…")
+        assertEdgeLabel("console-save", "Saving…")
         compose.onNodeWithTag("console-effort-GOOD").assertIsNotEnabled()
+    }
+
+    @Test fun listTimeScrollsAwayWithTheRowsAndReturnsAtTheTop() {
+        render { ConsoleScreen(consoleDraft(), 2, rememberDialCopy(), false, {}, {}, {}) }
+        val clock = compose.onNodeWithContentDescription("console-time", useUnmergedTree = true)
+        clock.assertIsDisplayed()
+        // Do not use settle(): M3 intentionally shows the clock again after its idle timeout.
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithTag("console-list").performTouchInput { swipeUp(durationMillis = 500) }
+            compose.mainClock.advanceTimeBy(300)
+            compose.waitForIdle()
+            val time = clock.fetchSemanticsNode().boundsInRoot
+            val face = compose.onNodeWithTag("console-face").fetchSemanticsNode().boundsInRoot
+            assertTrue("TimeText $time must scroll out of the reading area", time.isEmpty || time.bottom <= face.top + 1f)
+            capture("console-list-scrolling")
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.onNodeWithTag("console-list").performScrollToIndex(0)
+        settle()
+        assertFirstClearsTime()
+    }
+
+    @Test fun everyEditorTitleClearsActualTimeBoundsAfterInputAndIdle() {
+        val cases = buildList {
+            add(consoleDraft(intervals = true) to ROUNDS)
+            add(consoleDraft() to TIME)
+            add(consoleDraft() to DISTANCE)
+            add(consoleDraft().copy(seconds = 1800) to AT_GOAL)
+            add(consoleDraft("STAIR_CLIMBER") to STEPS)
+            add(consoleDraft() to ADD) // Log-on-phone fallback frame.
+            val covered = mutableSetOf<MachineNumber>()
+            listOf("TREADMILL_RUN", "STATIONARY_BIKE", "ROWER", "STAIR_CLIMBER").forEach { activity ->
+                val draft = consoleDraft(activity).let { it.remaining.fold(it) { value, number -> value.add(number) } }
+                draft.shown.filter { covered.add(it) }.forEach { add(draft to it.name) }
+            }
+            assertEquals(MachineNumber.entries.toSet(), covered)
+        }
+        var index by mutableIntStateOf(0)
+        render {
+            key(index) {
+                val (draft, field) = cases[index]
+                ConsoleEditor(draft, field, rememberDialCopy()) {}
+            }
+        }
+        cases.indices.forEach { next ->
+            compose.runOnIdle { index = next }
+            settle()
+            assertFirstClearsTime()
+            // On the old lazy-list frame this moves Rounds underneath the clock.
+            compose.onNodeWithTag("console-editor").performTouchInput { swipeUp(durationMillis = 500) }
+            settle()
+            assertFirstClearsTime()
+            assertEdgeLabel("console-done", "Done")
+        }
     }
 
     @Test fun editorDoneWritesPickedTimeAndFitsRoundFace() {
         var result: ConsoleDraft? = null
         render { ConsoleEditor(consoleDraft(), TIME, rememberDialCopy()) { result = it } }
         assertFirstClearsTime()
+        assertEdgeLabel("console-done", "Done")
         assertPickerNumerals()
         // Picker's accessibility scroll action is also what its rotary input selects.
         compose.onNodeWithContentDescription("Time 1").performSemanticsAction(SemanticsActions.ScrollToIndex) { it(26) }
@@ -191,11 +274,12 @@ abstract class ConsoleUiContract {
         assertPickerNumerals()
         circleContains(compose.onNodeWithTag("console-picker-group").fetchSemanticsNode().boundsInRoot)
         capture("console-editor")
-        bottomOfList("console-editor", 1)
         val picker = compose.onNodeWithTag("console-picker-group").fetchSemanticsNode().boundsInRoot
         assertPickerNumerals()
         val done = compose.onNodeWithTag("console-done").fetchSemanticsNode().boundsInRoot
         assertTrue("Picker must clear Done", picker.bottom <= done.top + 1f)
+        assertFirstClearsTime()
+        assertEdgeLabel("console-done", "Done")
         compose.onNodeWithTag("console-done").performClick()
         assertEquals(1575, result?.seconds)
     }
@@ -216,7 +300,14 @@ abstract class ConsoleUiContract {
         var result: ConsoleDraft? = null
         render { RoundsStepper(consoleDraft(intervals = true), rememberDialCopy()) { result = it } }
         assertFirstClearsTime()
-        bottomOfList("console-editor", 1)
+        assertEdgeLabel("console-done", "Done")
+        compose.onNodeWithContentDescription("More rounds").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("Fewer rounds").performClick()
+        compose.onNodeWithTag("console-rounds-value").assertTextEquals("9 of 10")
+        compose.onNodeWithContentDescription("More rounds").performClick()
+        val maximum = compose.onNodeWithTag("console-rounds-value").assertTextEquals("10 of 10")
+        assertUnclippedText(maximum)
+        circleContains(maximum.fetchSemanticsNode().boundsInRoot)
         compose.onNodeWithTag("console-rounds-stepper").performSemanticsAction(SemanticsActions.SetProgress) { it(7f) }
         compose.onRoot().performRotaryScrollInput { rotateToScrollVertically(48f) }
         settle()
@@ -226,6 +317,9 @@ abstract class ConsoleUiContract {
         val last = compose.onNodeWithTag("console-rounds-stepper").fetchSemanticsNode().boundsInRoot
         val done = compose.onNodeWithTag("console-done").fetchSemanticsNode().boundsInRoot
         assertTrue("Stepper must clear Done", last.bottom <= done.top + 1f)
+        // Check the same state as the render, after rotary input and the idle timeout.
+        assertFirstClearsTime()
+        assertEdgeLabel("console-done", "Done")
         capture("console-stepper")
         compose.onNodeWithTag("console-done").performClick()
         assertEquals(8, result?.rounds)
@@ -269,7 +363,7 @@ abstract class ConsoleUiContract {
         var result: ConsoleDraft? = null
         render { ConsoleEditor(consoleDraft(), DISTANCE, rememberDialCopy()) { result = it } }
         compose.onNodeWithContentDescription("Distance 1").performSemanticsAction(SemanticsActions.ScrollToIndex) { it(0) }
-        bottomOfList("console-editor", 1)
+        settle()
         compose.onNodeWithTag("console-done").performClick()
         assertTrue(requireNotNull(result).distanceEdited)
         assertNull(result?.distance)
@@ -292,12 +386,12 @@ abstract class ConsoleUiContract {
         compose.onNodeWithTag("console-list").performScrollToIndex(1)
         compose.onNodeWithTag("console-row-time").performClick()
         compose.onNodeWithContentDescription("Time 1").performSemanticsAction(SemanticsActions.ScrollToIndex) { it(30) }
-        bottomOfList("console-editor", 1)
+        settle()
         compose.onNodeWithTag("console-done").performClick()
         assertEquals(1800, draft.seconds)
         compose.onNodeWithTag("console-list").performScrollToIndex(3)
         compose.onNodeWithTag("console-row-distance").performClick()
-        bottomOfList("console-editor", 1)
+        settle()
         compose.onNodeWithTag("console-done").performClick()
         assertEquals(draft.unit.toMetres(2.98), draft.distance)
     }
@@ -313,7 +407,7 @@ abstract class ConsoleUiContract {
         compose.onNodeWithContentDescription("Time 1").performSemanticsAction(SemanticsActions.ScrollToIndex) { it(30) }
         settle()
         restoration.emulateSavedInstanceStateRestore()
-        bottomOfList("console-editor", 1)
+        settle()
         compose.onNodeWithTag("console-done").performClick()
         assertEquals(1800, result?.seconds)
     }
@@ -331,7 +425,7 @@ abstract class ConsoleUiContract {
         }
         compose.onNodeWithTag("console-selected-numeral-0", useUnmergedTree = true).assertTextEquals("0")
         compose.onNodeWithTag("console-selected-numeral-1", useUnmergedTree = true).assertTextEquals("00")
-        bottomOfList("console-editor", 1)
+        settle()
         compose.onNodeWithTag("console-done").assertIsNotEnabled()
         compose.onNodeWithTag("console-done").performClick()
         assertNull("Disabled Done must not commit zero distance", result)
@@ -346,7 +440,7 @@ abstract class ConsoleUiContract {
         compose.onNodeWithTag("console-selected-numeral-0", useUnmergedTree = true).assertTextEquals("1")
         compose.onNodeWithTag("console-selected-numeral-1", useUnmergedTree = true).assertTextEquals("50")
         assertPickerNumerals()
-        bottomOfList("console-editor", 1)
+        settle()
         compose.onNodeWithTag("console-done").assertIsEnabled()
         compose.onNodeWithTag("console-done").performClick()
         assertEquals(consoleDraft().unit.toMetres(1.50), result?.distance)

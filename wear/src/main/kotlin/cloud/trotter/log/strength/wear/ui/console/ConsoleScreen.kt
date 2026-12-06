@@ -43,7 +43,8 @@ internal fun ConsoleScreen(
     ScreenScaffold(
         scrollState = state, contentPadding = consolePadding(),
         edgeButton = {
-            EdgeButton(onClick = onSave, enabled = draft.canSave && !saving, modifier = Modifier.testTag("console-save")) {
+            EdgeButton(onClick = onSave, enabled = draft.canSave && !saving, buttonSize = EdgeButtonSize.Small,
+                modifier = Modifier.testTag("console-save")) {
                 ConsoleText(if (saving) copy.saving else copy.save)
             }
         },

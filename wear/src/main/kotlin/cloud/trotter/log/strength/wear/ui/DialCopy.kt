@@ -57,7 +57,7 @@ data class DialCopy(
     val rpe: String = "RPE",
     val effortLines: List<String> = listOf("Easy · full sentences", "Good · short sentences", "Hard · a few words"),
     val save: String = "Save",
-    val saving: String = "Saving…",
+    val saving: String = "Saving",
     val editorDone: String = "Done",
     val numberLabel: (MachineNumber, String) -> String = { number, unit ->
         when (number) {

@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
@@ -37,18 +38,26 @@ import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import org.junit.Assert.*
+import org.junit.After
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TestName
 
 /** Identical behavior and geometry assertions on the JVM renderer and the CI emulator. */
 @OptIn(ExperimentalTestApi::class)
 abstract class ConsoleUiContract {
     @get:Rule val compose = createComposeRule()
+    @get:Rule val testName = TestName()
     protected abstract val faceDp: Int
     protected abstract val fontScale: Float
     // Pixel capture runs on the emulator; Robolectric runs the same geometry contract.
     protected open fun screenshotDirectory(): File? = null
+
+    @After fun captureFinalFrame() {
+        // JUnit runs this even after an assertion fails, before the Compose rule disposes the UI.
+        capture("console-${testName.methodName}")
+    }
 
     @Before fun requestedWindowSize() {
         // Match the configured round window.
@@ -220,10 +229,15 @@ abstract class ConsoleUiContract {
         compose.onNodeWithTag("console-effort-GOOD").performClick()
         compose.onNodeWithTag("console-save").assertIsEnabled()
         assertSaveAtRest("Save")
+        compose.onNodeWithTag("console-saving", useUnmergedTree = true).assertDoesNotExist()
         compose.runOnIdle { saving = true }
         settle()
-        compose.onNodeWithTag("console-save").assertIsNotEnabled().assertTextContains("Saving…")
-        assertSaveAtRest("Saving…")
+        capture("console-saving")
+        compose.onNodeWithTag("console-save").assertIsNotEnabled().assertContentDescriptionEquals("Saving")
+            .assertHeightIsEqualTo(56.dp)
+        compose.onNodeWithTag("console-saving", useUnmergedTree = true).assertIsDisplayed()
+            .assertRangeInfoEquals(ProgressBarRangeInfo.Indeterminate)
+        compose.onNodeWithText("Save", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithTag("console-effort-GOOD").assertIsNotEnabled()
     }
 

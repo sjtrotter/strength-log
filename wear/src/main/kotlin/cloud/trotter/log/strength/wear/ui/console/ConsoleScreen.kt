@@ -1,10 +1,13 @@
 package cloud.trotter.log.strength.wear.ui.console
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.progressSemantics
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
@@ -44,8 +47,16 @@ internal fun ConsoleScreen(
         scrollState = state, contentPadding = consolePadding(),
         edgeButton = {
             EdgeButton(onClick = onSave, enabled = draft.canSave && !saving, buttonSize = EdgeButtonSize.Small,
-                modifier = Modifier.testTag("console-save")) {
-                ConsoleText(if (saving) copy.saving else copy.save)
+                modifier = Modifier.testTag("console-save").semantics {
+                    if (saving) contentDescription = copy.saving
+                }) {
+                if (saving) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(24.dp).testTag("console-saving").progressSemantics(),
+                    )
+                } else {
+                    ConsoleText(copy.save)
+                }
             }
         },
     ) { padding ->

@@ -141,9 +141,10 @@ jobs:
           arch: x86_64
           profile: wearos_large_round
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
-          script: |
+          # Keep one shell so the EXIT trap pulls renders even when the tests fail.
+          script: >-
+            trap 'adb pull /sdcard/Android/data/cloud.trotter.log.strength/files/console-renders wear/build/outputs/console-emulator' EXIT;
             ./gradlew :wear:connectedDebugAndroidTest -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true
-            adb pull /sdcard/Android/data/cloud.trotter.log.strength/files/console-renders wear/build/outputs/console-emulator
       - name: Keep Wear emulator renders and reports
         if: always()
         uses: actions/upload-artifact@v4

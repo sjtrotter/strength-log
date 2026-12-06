@@ -113,7 +113,7 @@
     <string name="console_effort_good">Good · short sentences</string>
     <string name="console_effort_hard">Hard · a few words</string>
     <string name="console_save">Save</string>
-    <string name="console_saving">Saving…</string>
+    <string name="console_saving">Saving</string>
     <string name="console_done">Done</string>
     <string name="console_number_level">Level</string>
     <string name="console_number_incline" formatted="false">Incline %</string>

@@ -120,6 +120,7 @@ fun DayScreen(
     onConsoleChange: (ConsoleLogDraft) -> Unit = {},
     onConsoleSave: () -> Unit = {},
     onConsoleDismiss: () -> Unit = {},
+    onReportProblem: () -> Unit = {},
 ) {
     val diagLog = LocalDiagLog.current
     val presentation = when {
@@ -347,7 +348,8 @@ fun DayScreen(
         if (sheet.kind == OpenSheet.Kind.DAY) DaySheet(state, actions,
             onEditDay = { dayEditActions.onEditorOpen(true) },
             onClearChecks = { confirmingUntickChecks = true }, onDismiss = actions.onCloseAllSets,
-            onDiscardWorkout = { confirmingClearChecks = true })
+            onDiscardWorkout = { confirmingClearChecks = true },
+            onReportProblem = onReportProblem)
         if (sheet.kind == OpenSheet.Kind.CARDIO_SETS) state.cardio?.let {
             WorkoutCardioSheet(it, state.viewDayId.orEmpty(), actions,
                 onEnd = { endingCardioStartedAt = it.run?.startedAt; confirmingEndCardio = true },

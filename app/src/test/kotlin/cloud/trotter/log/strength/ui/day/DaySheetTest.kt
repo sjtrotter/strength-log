@@ -24,6 +24,67 @@ import org.robolectric.annotation.Config
 class DaySheetTest {
     @get:Rule val rule = createComposeRule()
 
+    @Test fun reportProblemBeforeStartWithoutChanges() {
+        val base = workoutDaySheetFixture()
+        val state = base.copy(beforeStart = true, runOpen = false,
+            exercises = base.exercises.map { card -> card.copy(rows = card.rows.map { row ->
+                row.copy(done = false, partner = row.partner?.copy(done = false))
+            }) })
+        assertMenuAndReport(state, listOf("Edit day", "Report a problem"))
+    }
+
+    @Test fun reportProblemBeforeStartWithDraftChanges() {
+        val base = workoutDaySheetFixture()
+        val state = base.copy(beforeStart = true,
+            exercises = base.exercises.map { card -> card.copy(rows = card.rows.map { row ->
+                row.copy(done = false, partner = row.partner?.copy(done = false))
+            }) })
+        assertMenuAndReport(state, listOf("Edit day", "Drop today's changes", "Report a problem"))
+    }
+
+    @Test fun reportProblemWhileRunning() {
+        assertMenuAndReport(workoutDaySheetFixture(),
+            listOf("Edit day", "Clear today's checks", "Discard workout", "Report a problem"))
+    }
+
+    @Test fun reportProblemWhenAllSetsAreLogged() {
+        assertMenuAndReport(workoutSetLastSetFixture().copy(runOpen = true),
+            listOf("Edit day", "Clear today's checks", "Discard workout", "Report a problem"))
+    }
+
+    private fun assertMenuAndReport(state: DayUiState, expectedItems: List<String>) {
+        var reports = 0
+        var dismissals = 0
+        var otherActions = 0
+        rule.setContent { AppTheme {
+            DaySheet(state, workoutActions(),
+                onEditDay = { otherActions++ },
+                onClearChecks = { otherActions++ },
+                onDismiss = { dismissals++ },
+                onDiscardWorkout = { otherActions++ },
+                onReportProblem = {
+                    assertEquals(1, dismissals)
+                    reports++
+                })
+        } }
+        rule.onNodeWithContentDescription("More").performClick()
+        val menuLabels = listOf("Edit day", "Clear today's checks", "Discard workout", "Drop today's changes", "Report a problem")
+        menuLabels.forEach { label ->
+            rule.onAllNodesWithText(label).assertCountEquals(if (label in expectedItems) 1 else 0)
+        }
+        val itemTops = expectedItems.map { label ->
+            rule.onNodeWithText(label).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
+        }
+        assertTrue(itemTops.zipWithNext().all { (first, second) -> first < second })
+        rule.onNodeWithText("Report a problem").performClick()
+        rule.onNodeWithText("Report a problem").assertDoesNotExist()
+        rule.runOnIdle {
+            assertEquals(1, reports)
+            assertEquals(1, dismissals)
+            assertEquals(0, otherActions)
+        }
+    }
+
     @Test fun pairBenchAndCardioRowsSelectAndDismiss() {
         var selected: String? = null
         var dismissals = 0

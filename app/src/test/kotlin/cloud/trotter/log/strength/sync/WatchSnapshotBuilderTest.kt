@@ -1,5 +1,14 @@
 package cloud.trotter.log.strength.sync
 
+import cloud.trotter.log.strength.domain.units.DistanceUnit
+import cloud.trotter.log.strength.domain.sync.WatchConsoleOutcome
+import cloud.trotter.log.strength.domain.progression.RunWalkLadder
+import cloud.trotter.log.strength.domain.model.MachineNumber
+import cloud.trotter.log.strength.domain.model.DistanceSource
+import cloud.trotter.log.strength.domain.model.ConsoleReadout
+import cloud.trotter.log.strength.domain.model.CardioSetStatus
+import cloud.trotter.log.strength.domain.model.CardioSetResult
+import cloud.trotter.log.strength.data.serialization.ConsoleReadoutJson
 import cloud.trotter.log.strength.data.serialization.OpeningDto
 import cloud.trotter.log.strength.data.serialization.PlanSettings
 import cloud.trotter.log.strength.domain.model.CardioProgress
@@ -926,4 +935,63 @@ class WatchSnapshotBuilderTest {
         )!!
         assertEquals(listOf(31L), snapshot.day.exercises.map { it.programExerciseId })
     }
+    private val consoleBlock = CardioBlock(CardioActivity.TREADMILL_RUN,
+        listOf(CardioSetSpec(CardioRole.WORK, Measure.Time(1500))))
+    private val consoleNow = 1_800_000_000_000L
+    private fun consolePast(index: Int, daysAgo: Int): CardioSessionEntity = CardioSessionEntity(
+        id = index.toLong(), dayId = "A", mode = "TREADMILL", hard = false, label = "Treadmill run",
+        startedAt = consoleNow - daysAgo * 86_400_000L - 1_500_000L - index,
+        completedAt = consoleNow - daysAgo * 86_400_000L - index, seconds = 1500,
+        stepsCompleted = 1, activity = "TREADMILL_RUN",
+        consoleJson = ConsoleReadoutJson.encode(
+            ConsoleReadout(numbers = mapOf(
+                MachineNumber.LEVEL to 8.0,
+                MachineNumber.SPEED to 6000.0))),
+    )
+    private fun consoleSnapshot(block: CardioBlock = consoleBlock, sessions: List<CardioSessionEntity> = emptyList(),
+                                outcomes: List<WatchConsoleOutcome> = emptyList()) =
+        WatchSnapshotBuilder.build(
+            performedDay(Program(listOf(ProgramDay("A", "Machine", "", emptyList(), cardioBlock = block))), "A", emptyList(), emptyList()),
+            WeightUnit.LB, revision = 1, distanceUnit = DistanceUnit.KM,
+            cardioSessions = sessions,
+            cardioSets = sessions.associate { session -> session.id to listOf(CardioSetResult(
+                consoleBlock.sets.single(), CardioSetStatus.FINISHED,
+                1500, session.id.toInt() * 100, DistanceSource.MANUAL)) },
+            nowMillis = consoleNow, consoleOutcomes = outcomes,
+        )!!
+
+    @Test fun `console hints carry every eligible row within 30 days with only level prefilled`() {
+        val sessions = (1..35).map { consolePast(it, 1) } + consolePast(36, 31)
+        val hints = requireNotNull(consoleSnapshot(sessions = sessions).consoleHints)
+        assertEquals(35, hints.history.size)
+        assertEquals((35 downTo 1).map { it * 100 }, hints.history.map { it.value })
+        assertEquals(listOf("LEVEL", "SPEED"), hints.lastNumbers)
+        assertEquals(8.0, hints.lastLevel)
+        assertEquals("km", hints.distanceUnit)
+        assertTrue(hints.finishesDay)
+    }
+
+    @Test fun `console hints use newest ten only when no recent sample exists`() {
+        val sessions = (1..15).map { consolePast(it, 60 - it) }
+        val hints = requireNotNull(consoleSnapshot(sessions = sessions).consoleHints)
+        assertEquals((6..15).map { it * 100 }, hints.history.map { it.value })
+    }
+
+    @Test fun `console capability is absent for aims distance ends GPS and irregular intervals`() {
+        val aim = consoleBlock.copy(sets = consoleBlock.sets.map { it.copy(aim = Measure.Distance(2000)) })
+        val distance = consoleBlock.copy(sets = listOf(CardioSetSpec(CardioRole.WORK, Measure.Distance(5000))))
+        val gps = consoleBlock.copy(activity = CardioActivity.ROAD_RUN)
+        val irregular = consoleBlock.copy(sets = consoleBlock.sets + CardioSetSpec(CardioRole.WORK, Measure.Time(600)))
+        for (block in listOf(aim, distance, gps, irregular)) assertNull(consoleSnapshot(block).consoleHints)
+        val ladder = RunWalkLadder.block(1, CardioActivity.TREADMILL_RUN)
+        assertTrue(consoleSnapshot(ladder).consoleHints != null)
+        assertEquals("m", consoleSnapshot(consoleBlock.copy(activity = CardioActivity.ROWER)).consoleHints?.distanceUnit)
+        assertTrue(consoleSnapshot(consoleBlock.copy(activity = CardioActivity.STAIR_CLIMBER)).consoleHints != null)
+    }
+
+    @Test fun `snapshot outcomes keep processing order newest last at most 32`() {
+        val outcomes = (40L downTo 1L).map { WatchConsoleOutcome(it, "ACCEPTED") }
+        assertEquals(outcomes.takeLast(32), consoleSnapshot(outcomes = outcomes).consoleOutcomes)
+    }
+
 }

@@ -5,6 +5,8 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import cloud.trotter.log.strength.domain.sync.SyncCodec
+import cloud.trotter.log.strength.domain.sync.WatchConsoleOutcome
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -212,4 +214,37 @@ class WearSyncStoreTest {
         assertEquals(listOf(101L, 100L), resumed.acksFlow.first().recent)
         assertEquals(101L, resumed.lastApplied(CardioDeltaApplier.MARKER_KEY))
     }
+
+    @Test
+    fun `console outcomes cap durable receipts at 256 and preserve a recent stamp across restart`() = runTest {
+        val (store, scope) = newStore()
+        for (stamp in 1L..300L) store.record(stamp, "ACCEPTED")
+        val stored = SyncCodec.decodeConsoleOutcomes(preferences.data.first()[stringPreferencesKey("console_outcomes")].orEmpty())
+        assertEquals((45L..300L).toList(), stored.map { it.stamp })
+        assertEquals(32, store.acksFlow.first().consoleOutcomes.size)
+        scope.release()
+        val resumed = newStore().first
+        assertEquals("ACCEPTED", resumed.outcome(290L))
+        resumed.record(290L, "DUPLICATE")
+        assertEquals("ACCEPTED", resumed.outcome(290L))
+        resumed.record(100L, "DUPLICATE")
+        assertEquals("ACCEPTED", resumed.outcome(100L))
+        assertEquals(100L, resumed.acksFlow.first().consoleOutcomes.last().stamp)
+        assertEquals(256, SyncCodec.decodeConsoleOutcomes(
+            preferences.data.first()[stringPreferencesKey("console_outcomes")].orEmpty()).size)
+    }
+
+    @Test
+    fun `retry in published window trims legacy oversized console outcomes`() = runTest {
+        val store = newStore().first
+        val key = stringPreferencesKey("console_outcomes")
+        preferences.edit { prefs ->
+            prefs[key] = SyncCodec.encodeConsoleOutcomes((1L..300L).map { WatchConsoleOutcome(it, "ACCEPTED") })
+        }
+        store.record(290L, "DUPLICATE")
+        val retained = SyncCodec.decodeConsoleOutcomes(preferences.data.first()[key].orEmpty())
+        assertEquals((45L..300L).toList(), retained.map { it.stamp })
+        assertEquals("ACCEPTED", store.outcome(290L))
+    }
+
 }

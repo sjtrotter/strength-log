@@ -8,6 +8,7 @@ import cloud.trotter.log.strength.domain.model.CardioSetSpec
 import cloud.trotter.log.strength.domain.model.CardioSetStatus
 import cloud.trotter.log.strength.domain.model.DistanceSource
 import cloud.trotter.log.strength.domain.model.Measure
+import cloud.trotter.log.strength.domain.model.ReadingSource
 import kotlinx.serialization.Serializable
 
 /** Enum names on the wire; measure values are seconds or metres, never inferred. */
@@ -39,9 +40,13 @@ data class WatchCardioSetResult(
     val elapsedSeconds: Int,
     val metres: Int? = null,
     val distanceSource: String? = null,
+    val metresAtEnd: Int? = null,
+    val secondsAtEnd: Int? = null,
+    val readingSource: String? = null,
 ) {
     fun toDomain(): CardioSetResult = CardioSetResult(spec.toDomain(), CardioSetStatus.valueOf(status),
-        elapsedSeconds, metres, distanceSource?.let(DistanceSource::valueOf))
+        elapsedSeconds, metres, distanceSource?.let(DistanceSource::valueOf),
+        metresAtEnd, secondsAtEnd, readingSource?.let(ReadingSource::valueOf))
 }
 
 fun CardioBlock.toWatch(): WatchCardioBlock = WatchCardioBlock(activity.name, sets.map { it.toWatch() })

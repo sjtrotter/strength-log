@@ -96,6 +96,8 @@ data class WatchSnapshot(
      * fallback is needed.
      */
     val processedEditStamps: List<Long>? = null,
+    val consoleHints: WatchConsoleHints? = null,
+    val consoleOutcomes: List<WatchConsoleOutcome> = emptyList(),
 )
 
 /** Explicit processed stamps settle cardio; older phones retain the legacy max rule. */

@@ -1,5 +1,8 @@
 package cloud.trotter.log.strength.sync
 
+import cloud.trotter.log.strength.domain.sync.WatchConsoleOutcome
+import cloud.trotter.log.strength.domain.sync.ConsoleDelta
+import cloud.trotter.log.strength.domain.sync.SyncCodec
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
@@ -39,7 +42,7 @@ class WearSyncStore(
     private val dataStore: DataStore<Preferences>,
     private val nowMillis: () -> Long = System::currentTimeMillis,
     private val entropy: () -> Long = { java.security.SecureRandom().nextLong() },
-) : AppliedEditMarkers, WatchContinuitySource, CardioAckLog, EditAckLog {
+) : AppliedEditMarkers, WatchContinuitySource, ConsoleAckLog, EditAckLog {
 
     /**
      * Atomically increments the revision and returns it with its epoch. One
@@ -88,8 +91,49 @@ class WearSyncStore(
         }
     }
 
+    override suspend fun claim(delta: ConsoleDelta, allowNew: Boolean): Boolean {
+        var owned = false
+        dataStore.edit { prefs ->
+            val claims = SyncCodec.decodeConsoleQueue(prefs[CONSOLE_CLAIMS].orEmpty())
+            val previous = claims.firstOrNull { it.dayId == delta.dayId && it.startedAt == delta.startedAt }
+            owned = previous == delta
+            if (!owned && allowNew) {
+                prefs[CONSOLE_CLAIMS] = SyncCodec.encodeConsoleQueue(
+                    claims.filterNot { it.dayId == delta.dayId && it.startedAt == delta.startedAt } + delta)
+                owned = true
+            }
+        }
+        return owned
+    }
+
+    override suspend fun outcome(stamp: Long): String? =
+        SyncCodec.decodeConsoleOutcomes(dataStore.data.first()[CONSOLE_OUTCOMES].orEmpty())
+            .firstOrNull { it.stamp == stamp }?.outcome
+
+    override suspend fun record(stamp: Long, outcome: String) {
+        require(outcome in listOf("ACCEPTED", "DUPLICATE", "REJECTED"))
+        dataStore.edit { prefs ->
+            val known = SyncCodec.decodeConsoleOutcomes(prefs[CONSOLE_OUTCOMES].orEmpty())
+            val recorded = known.firstOrNull { it.stamp == stamp }
+            if (known.takeLast(32).any { it.stamp == stamp }) {
+                if (known.size > 256) prefs[CONSOLE_OUTCOMES] = SyncCodec.encodeConsoleOutcomes(known.takeLast(256))
+                return@edit
+            }
+            // Retained terminal words never change, including outside the published window.
+            // A late retry brings its original receipt back into that window.
+            val outcomes = known.filterNot { it.stamp == stamp } + (recorded ?: WatchConsoleOutcome(stamp, outcome))
+            prefs[CONSOLE_OUTCOMES] = SyncCodec.encodeConsoleOutcomes(outcomes.takeLast(256))
+            prefs[CARDIO_ACKED_STAMPS] = (cardioAckedStamps(prefs).filterNot { it == stamp } + stamp).takeLast(32).joinToString(",")
+            val marker = appliedKey(CardioDeltaApplier.MARKER_KEY)
+            if (stamp > (prefs[marker] ?: 0L)) prefs[marker] = stamp
+            prefs[CONSOLE_CLAIMS] = SyncCodec.encodeConsoleQueue(
+                SyncCodec.decodeConsoleQueue(prefs[CONSOLE_CLAIMS].orEmpty()).filterNot { it.stamp == stamp })
+        }
+    }
+
     override val acksFlow: Flow<CardioAcks> = dataStore.data.map { prefs ->
-        CardioAcks(prefs[appliedKey(CardioDeltaApplier.MARKER_KEY)] ?: 0L, cardioAckedStamps(prefs))
+        CardioAcks(prefs[appliedKey(CardioDeltaApplier.MARKER_KEY)] ?: 0L, cardioAckedStamps(prefs),
+            SyncCodec.decodeConsoleOutcomes(prefs[CONSOLE_OUTCOMES].orEmpty()).takeLast(32))
     }.distinctUntilChanged()
 
     /** A missing or unreadable list stands in as the highest processed stamp alone:
@@ -165,6 +209,8 @@ class WearSyncStore(
         val EPOCH = longPreferencesKey("snapshot_epoch")
         const val APPLIED_PREFIX = "applied:"
         val PROCESSED_EDIT_STAMPS = stringPreferencesKey("processed_edit_stamps")
+        val CONSOLE_OUTCOMES = stringPreferencesKey("console_outcomes")
+        val CONSOLE_CLAIMS = stringPreferencesKey("console_claims")
         val CARDIO_ACKED_STAMPS = stringPreferencesKey("cardio_acked_stamps")
         val LAST_CONTACT = longPreferencesKey("last_watch_contact")
         val SYNCING_CHANGES = intPreferencesKey("syncing_changes")

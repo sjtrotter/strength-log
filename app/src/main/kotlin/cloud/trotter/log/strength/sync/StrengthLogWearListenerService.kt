@@ -32,6 +32,7 @@ class StrengthLogWearListenerService : WearableListenerService() {
 
     @Inject lateinit var diagLog: DiagLog
     @Inject lateinit var applier: SetEditApplier
+    @Inject lateinit var consoleApplier: ConsoleDeltaApplier
     @Inject lateinit var cardioApplier: CardioDeltaApplier
     @Inject lateinit var syncStore: WearSyncStore
 
@@ -42,6 +43,8 @@ class StrengthLogWearListenerService : WearableListenerService() {
             // rather than failing to decode them as a set edit.
             WearSyncPaths.EXERCISE_SWAP ->
                 receive(WearSyncPaths.EXERCISE_SWAP, "swap", { SyncCodec.decodeSwap(event.data) }) { applier.apply(it) }
+            WearSyncPaths.CONSOLE ->
+                receive(WearSyncPaths.CONSOLE, "console", { SyncCodec.decodeConsole(event.data) }) { consoleApplier.apply(it) }
             WearSyncPaths.CARDIO ->
                 receive(WearSyncPaths.CARDIO, "cardio", { SyncCodec.decodeCardio(event.data) }) { cardioApplier.apply(it) }
         }

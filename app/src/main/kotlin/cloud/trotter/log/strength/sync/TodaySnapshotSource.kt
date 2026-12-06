@@ -10,6 +10,7 @@ import cloud.trotter.log.strength.di.CivilDay
 import cloud.trotter.log.strength.domain.standards.RestSettings
 import cloud.trotter.log.strength.domain.sync.WatchDay
 import cloud.trotter.log.strength.domain.sync.WatchSnapshot
+import cloud.trotter.log.strength.domain.units.DistanceUnit
 import cloud.trotter.log.strength.domain.units.WeightUnit
 import cloud.trotter.log.strength.ui.day.DayScreenBuilder
 import java.time.Clock
@@ -61,7 +62,7 @@ class TodaySnapshotSource(
                     revision = 0L, suggestedDayId = "", unit = unit.name.lowercase(),
                     day = WatchDay("", "", 0, emptyList()),
                     cardioAckStamp = cardio.highest, cardioAckedStamps = cardio.recent,
-                    processedEditStamps = edits,
+                    processedEditStamps = edits, consoleOutcomes = cardio.consoleOutcomes,
                 )
             }
             val day = target as? TodayTarget.Day
@@ -78,8 +79,9 @@ class TodaySnapshotSource(
                     settings.restSettingsFlow,
                     cardioAckLog.acksFlow,
                     editAckLog.processedEditsFlow,
-                ) { unit, rest, cardio, edits ->
-                    Context(unit, rest, cardio, edits)
+                    settings.distanceUnitFlow,
+                ) { unit, rest, cardio, edits, distance ->
+                    Context(unit, rest, cardio, edits, distance)
                 }
                 plans.programFor(plan.id).distinctUntilChanged().flatMapLatest resolved@ { program ->
                     val resolvedId = program.dayToShow(dayId)?.id ?: return@resolved flowOf(null)
@@ -100,6 +102,9 @@ class TodaySnapshotSource(
                             revision = 0L,
                             restSettings = ctx.restSettings,
                             loggedCardio = loggedCardio,
+                            distanceUnit = ctx.distanceUnit,
+                            cardioSessions = sessions, cardioSets = sets, nowMillis = clock.millis(),
+                            consoleOutcomes = ctx.cardioAck.consoleOutcomes,
                             cardioAckStamp = ctx.cardioAck.highest,
                             cardioAckedStamps = ctx.cardioAck.recent,
                             planName = plan.name,
@@ -121,5 +126,6 @@ class TodaySnapshotSource(
         val restSettings: RestSettings,
         val cardioAck: CardioAcks,
         val processedEdits: List<Long>,
+        val distanceUnit: DistanceUnit,
     )
 }

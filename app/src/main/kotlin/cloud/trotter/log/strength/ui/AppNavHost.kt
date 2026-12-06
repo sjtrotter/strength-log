@@ -749,6 +749,7 @@ internal fun DayRoute(
             removedSets = removedSets,
             consoleState = consoleState, consoleOpen = consoleOpen, consoleSaving = consoleSaving,
             consoleFailed = consoleFailed, consoleCollision = consoleCollision,
+            consoleVisitCollisions = viewModel.consoleVisitCollisions,
             onConsoleChange = viewModel::changeConsoleLog, onConsoleSave = viewModel::saveConsoleLog, onConsoleDismiss = viewModel::dismissConsoleLog,
             pastCardio = pastCardio,
             sprintTimeDraft = sprintTimeDraft,

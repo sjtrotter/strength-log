@@ -86,7 +86,6 @@ data class DialInputs(
     val consoleDraft: cloud.trotter.log.strength.wear.ui.console.ConsoleDraft? = null,
     val consoleReceipt: cloud.trotter.log.strength.wear.ui.console.ConsoleReceipt? = null,
     val consoleSaveFailed: Boolean = false,
-
 )
 
 /**
@@ -982,7 +981,8 @@ private fun machineCardioDial(inputs: DialInputs, copy: DialCopy): DialUiState {
     val outcome = receipt?.outcome ?: snapshot.consoleOutcomes.lastOrNull { it.stamp == receipt?.delta?.stamp }?.outcome
     val time = receipt?.delta?.seconds?.let { cloud.trotter.log.strength.wear.ui.console.consoleClock(it) }
     val distance = receipt?.let { saved -> saved.metres?.let { metres ->
-        val unit = cloud.trotter.log.strength.domain.units.DistanceUnit.entries.first { it.symbol == saved.unit }
+        val unit = cloud.trotter.log.strength.domain.units.DistanceUnit.entries.firstOrNull { it.symbol == saved.unit }
+            ?: cloud.trotter.log.strength.domain.units.DistanceUnit.M
         if (unit == cloud.trotter.log.strength.domain.units.DistanceUnit.M) "$metres m" else java.lang.String.format(java.util.Locale.US, "%.2f %s", unit.fromMetres(metres), unit.symbol)
     } }.orEmpty()
     val label = when {
@@ -991,7 +991,7 @@ private fun machineCardioDial(inputs: DialInputs, copy: DialCopy): DialUiState {
         outcome == "DUPLICATE" -> copy.loggedOnPhone
         outcome == "REJECTED" -> copy.couldntSave
         receipt != null -> copy.savedOnWatch
-        inputs.consoleDraft != null -> copy.continueText.replaceFirstChar { it.titlecase() }
+        inputs.consoleDraft != null && snapshot.consoleHints != null -> copy.continueText.replaceFirstChar { it.titlecase() }
         snapshot.consoleHints != null -> copy.log
         else -> copy.logOnPhone
     }

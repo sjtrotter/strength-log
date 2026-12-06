@@ -23,7 +23,7 @@ data class ConsoleDraft(
     val steps: Int? = null, val stepsEdited: Boolean = false,
     val shown: List<MachineNumber>, val numbers: Map<MachineNumber, Double>, val effort: CardioEffort? = null,
 ) {
-    val unit: DistanceUnit get() = DistanceUnit.entries.first { it.symbol == hints.distanceUnit }
+    val unit: DistanceUnit get() = DistanceUnit.entries.firstOrNull { it.symbol == hints.distanceUnit } ?: DistanceUnit.M
     val planned: Int get() = block.sets.sumOf { it.endValue }
     val roundCount: Int? get() = consoleRounds(block.toDomain())?.count
     val remaining: List<MachineNumber> get() = MachineNumber.known(block.toDomain().activity) - shown.toSet()

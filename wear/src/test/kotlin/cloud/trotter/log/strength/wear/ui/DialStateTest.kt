@@ -32,10 +32,14 @@ class DialStateTest {
         assertEquals("Log", label(dialUiState(inputs)))
         assertEquals(DialTap.OPEN_CONSOLE, dialUiState(inputs).tap)
         assertEquals("Continue", label(dialUiState(inputs.copy(consoleDraft = draft))))
+        val hintsGone = dialUiState(inputs.copy(snapshot = snap.copy(consoleHints = null), consoleDraft = draft))
+        assertEquals("Log on phone", label(hintsGone))
+        assertEquals(DialTap.NONE, hintsGone.tap)
         val pending = dialUiState(inputs.copy(consoleReceipt = receipt))
         assertEquals("Saved on watch", label(pending))
         assertEquals("25:00 · 2.49 mi", pending.bottomBand?.text)
         assertEquals(DialTap.NONE, pending.tap)
+        assertEquals("25:00 · 4000 m", dialUiState(inputs.copy(consoleReceipt = receipt.copy(unit = "future-unit"))).bottomBand?.text)
         val moved = snap.copy(suggestedDayId = "B", day = snap.day.copy(dayId = "B"), cardioBlock = null, consoleHints = null)
         listOf("ACCEPTED" to "Logged 25:00", "DUPLICATE" to "Logged on phone", "REJECTED" to "Couldn't save").forEach { (outcome, expected) ->
             val state = dialUiState(inputs.copy(snapshot = moved.copy(consoleOutcomes = listOf(

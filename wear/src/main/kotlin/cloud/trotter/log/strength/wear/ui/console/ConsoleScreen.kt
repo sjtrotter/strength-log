@@ -70,7 +70,7 @@ internal fun ConsoleScreen(
                         },
                         secondaryLabel = row.secondary?.let { secondary ->
                             { Text(secondary, color = if (row.error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag(if (row.error) "console-error-${row.key}" else "console-estimate-${row.key}")) }
+                                maxLines = Int.MAX_VALUE, overflow = TextOverflow.Clip, modifier = Modifier.testTag(if (row.error) "console-error-${row.key}" else "console-estimate-${row.key}")) }
                         },
                     )
                 }
@@ -83,7 +83,7 @@ internal fun ConsoleScreen(
                     WearConsoleChoiceTheme { RadioButton(selected = draft.effort == effort, onSelect = { onDraft(draft.copy(effort = effort)) }, enabled = !saving,
                         modifier = Modifier.fillMaxWidth().transformedHeight(this, transformation).testTag("console-effort-${effort.name}"),
                         transformation = SurfaceTransformation(transformation),
-                        label = { ConsoleText(copy.effortLines[index]) }) }
+                        label = { Text(copy.effortLines[index], maxLines = Int.MAX_VALUE, overflow = TextOverflow.Clip) }) }
                 }
             }
         }

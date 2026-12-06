@@ -36,7 +36,10 @@ import kotlinx.coroutines.flow.map
  * watch process death can't reissue an old stamp, which the phone would then drop
  * as a replay.
  */
-class PendingEditStore(private val dataStore: DataStore<Preferences>) {
+class PendingEditStore(
+    private val dataStore: DataStore<Preferences>,
+    private val nowMillis: () -> Long = System::currentTimeMillis,
+) {
 
     suspend fun allConsole(): List<ConsoleDelta> =
         SyncCodec.decodeConsoleQueue(dataStore.data.first()[CONSOLE_QUEUE].orEmpty())
@@ -48,7 +51,8 @@ class PendingEditStore(private val dataStore: DataStore<Preferences>) {
     suspend fun writeConsoleDraft(draft: ConsoleDraft) {
         dataStore.edit { prefs ->
             // A delayed UI mirror may never resurrect a draft after Save.
-            val receipt = prefs[CONSOLE_RECEIPT]?.let(ConsoleReceipt::decode)
+            val receipt = prefs[CONSOLE_RECEIPT]?.let(ConsoleReceipt::decode)?.takeIf { it.isCurrentVisit(nowMillis()) }
+            if (receipt == null) prefs.remove(CONSOLE_RECEIPT)
             if (receipt == null || receipt.delta.planId != draft.planId || receipt.delta.dayId != draft.dayId) {
                 prefs[CONSOLE_DRAFT] = draft.encode()
             }
@@ -59,7 +63,7 @@ class PendingEditStore(private val dataStore: DataStore<Preferences>) {
     suspend fun saveConsole(delta: ConsoleDelta): ConsoleReceipt {
         var receipt: ConsoleReceipt? = null
         dataStore.edit { prefs ->
-            val existing = prefs[CONSOLE_RECEIPT]?.let(ConsoleReceipt::decode)
+            val existing = prefs[CONSOLE_RECEIPT]?.let(ConsoleReceipt::decode)?.takeIf { it.isCurrentVisit(nowMillis()) }
             if (existing != null && existing.delta.planId == delta.planId && existing.delta.dayId == delta.dayId) {
                 receipt = existing
             } else {
@@ -83,7 +87,7 @@ class PendingEditStore(private val dataStore: DataStore<Preferences>) {
             val receipt = prefs[CONSOLE_RECEIPT]?.let(ConsoleReceipt::decode)
             if (receipt?.delta?.stamp == stamp && receipt.outcome != null) {
                 val seen = receipt.copy(seen = true)
-                val reconciled = if (snapshot == null) seen else seen.reconcile(snapshot)
+                val reconciled = if (snapshot == null) seen else seen.reconcile(snapshot, nowMillis())
                 if (reconciled == null) prefs.remove(CONSOLE_RECEIPT) else prefs[CONSOLE_RECEIPT] = reconciled.encode()
             }
         }
@@ -171,7 +175,7 @@ class PendingEditStore(private val dataStore: DataStore<Preferences>) {
             prefs[CONSOLE_QUEUE] = SyncCodec.encodeConsoleQueue(PendingEdits.reconcileConsole(console, snapshot))
             val draft = prefs[CONSOLE_DRAFT]?.let(ConsoleDraft::decode)
             if (draft != null && !draft.belongsTo(snapshot)) prefs.remove(CONSOLE_DRAFT)
-            val receipt = prefs[CONSOLE_RECEIPT]?.let(ConsoleReceipt::decode)?.reconcile(snapshot)
+            val receipt = prefs[CONSOLE_RECEIPT]?.let(ConsoleReceipt::decode)?.reconcile(snapshot, nowMillis())
             if (receipt == null) prefs.remove(CONSOLE_RECEIPT) else prefs[CONSOLE_RECEIPT] = receipt.encode()
             val pending = SyncCodec.decodeDeltaQueue(prefs[QUEUE].orEmpty())
             val stillPending = PendingEdits.reconcile(pending, snapshot)

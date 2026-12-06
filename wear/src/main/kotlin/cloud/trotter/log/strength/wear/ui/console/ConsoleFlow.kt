@@ -19,12 +19,18 @@ internal fun ConsoleFlow(
     onScreen: (String) -> Unit, onDraft: (ConsoleDraft) -> Unit, onSave: () -> Unit,
 ) {
     val screens = rememberSaveableStateHolder()
+    // A dismissed editor may be restored only while its opening value still matches.
+    // This key is also stable when an open editor is restored after process death.
+    val stateKey = when (screen) {
+        LIST, ADD -> screen
+        else -> "$screen:${draft.hints.distanceUnit}:${consoleRows(draft, copy).firstOrNull { it.key == screen }?.value}"
+    }
     fun back() { if (!saving) onScreen(if (screen == LIST) DIAL else LIST) }
     BackHandler(onBack = ::back)
     WearConsoleTheme(dayIndex) {
         AppScaffold {
             BasicSwipeToDismissBox(onDismissed = ::back, userSwipeEnabled = !saving) { background ->
-                if (background) Box(Modifier.fillMaxSize().background(Background)) else screens.SaveableStateProvider(screen) {
+                if (background) Box(Modifier.fillMaxSize().background(Background)) else screens.SaveableStateProvider(stateKey) {
                     when (screen) {
                         LIST -> ConsoleScreen(draft, dayIndex, copy, saving, onScreen, onDraft, onSave)
                         ADD -> AddNumberScreen(draft, copy) { number ->

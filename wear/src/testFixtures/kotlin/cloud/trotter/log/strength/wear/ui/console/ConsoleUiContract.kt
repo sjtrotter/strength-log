@@ -1,6 +1,8 @@
 package cloud.trotter.log.strength.wear.ui.console
 
 import android.graphics.Bitmap
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
@@ -12,14 +14,19 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.material3.AppScaffold
 import androidx.wear.compose.material3.MaterialTheme
-import androidx.wear.compose.material3.ScreenScaffoldDefaults
+import androidx.wear.compose.material3.TimeText
+import androidx.wear.compose.material3.TimeTextDefaults
+import androidx.wear.compose.foundation.CurvedModifier
+import androidx.wear.compose.foundation.basicCurvedText
+import androidx.wear.compose.foundation.clearAndSetSemantics
 import cloud.trotter.log.strength.domain.model.MachineNumber
 import cloud.trotter.log.strength.wear.theme.Background
 import cloud.trotter.log.strength.wear.theme.WearConsoleTheme
@@ -37,27 +44,38 @@ abstract class ConsoleUiContract {
     @get:Rule val compose = createComposeRule()
     protected abstract val faceDp: Int
     protected abstract val fontScale: Float
-    protected abstract fun screenshotDirectory(): File
-    private var timeBandBottomPx = 0f
+    // Pixel capture runs on the emulator; Robolectric runs the same geometry contract.
+    protected open fun screenshotDirectory(): File? = null
 
     @Before fun requestedWindowSize() {
         // Match the configured round window.
         System.setProperty("robolectric.windowManager.useRequestedSize", "true")
     }
 
-    private fun render(scaffold: Boolean = true, content: @Composable () -> Unit) {
-        compose.setContent {
+    private fun render(scaffold: Boolean = true, restoration: StateRestorationTester? = null, content: @Composable () -> Unit) {
+        val wrapped: @Composable () -> Unit = {
             val density = LocalDensity.current.density
             val config = LocalConfiguration.current
             val sized = remember(config) { android.content.res.Configuration(config).apply { screenWidthDp = faceDp; screenHeightDp = faceDp; this.fontScale = this@ConsoleUiContract.fontScale } }
             CompositionLocalProvider(LocalDensity provides Density(density, fontScale), LocalConfiguration provides sized) {
                 WearConsoleTheme(2) {
                     assertEquals(dayAccent(2), MaterialTheme.colorScheme.primary)
-                    timeBandBottomPx = with(LocalDensity.current) { ScreenScaffoldDefaults.contentPadding.calculateTopPadding().toPx() }
-                    Box(Modifier.requiredSize(faceDp.dp).background(Background).testTag("console-face")) { if (scaffold) AppScaffold { content() } else content() }
+                    Box(Modifier.requiredSize(faceDp.dp).background(Background).testTag("console-face")) {
+                        if (scaffold) AppScaffold(timeText = {
+                            TimeText { time ->
+                                // The default TimeText renderer, with semantics on the actual
+                                // curved text node rather than its face-sized CurvedLayout.
+                                basicCurvedText(time, modifier = CurvedModifier.clearAndSetSemantics { contentDescription = "console-time" }) {
+                                    TimeTextDefaults.timeTextStyle()
+                                }
+                            }
+                        }) { content() }
+                        else content()
+                    }
                 }
             }
         }
+        if (restoration == null) compose.setContent(wrapped) else restoration.setContent(wrapped)
         settle()
     }
     private fun settle() {
@@ -65,9 +83,21 @@ abstract class ConsoleUiContract {
         compose.waitForIdle()
     }
     private fun capture(screen: String) {
-        val output = File(screenshotDirectory(), "$screen-${faceDp}dp-font$fontScale.png")
+        val directory = screenshotDirectory() ?: return
+        val output = File(directory, "$screen-${faceDp}dp-font$fontScale.png")
         output.parentFile.mkdirs()
         output.outputStream().use { compose.onNodeWithTag("console-face").captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+    private fun assertUnclippedText(node: SemanticsNodeInteraction) {
+        val layouts = mutableListOf<TextLayoutResult>()
+        node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
+        assertTrue("Text must expose a layout", layouts.isNotEmpty())
+        layouts.forEach { layout ->
+            assertFalse("Clipped text: ${layout.layoutInput.text}", layout.hasVisualOverflow)
+            (0 until layout.lineCount).forEach { line ->
+                assertFalse("Ellipsized line $line: ${layout.layoutInput.text}", layout.isLineEllipsized(line))
+            }
+        }
     }
     private fun circleContains(bounds: Rect) {
         val root = compose.onNodeWithTag("console-face").fetchSemanticsNode().boundsInRoot
@@ -80,16 +110,21 @@ abstract class ConsoleUiContract {
     }
     private fun assertRowTextInsideCircle(tag: String) {
         val row = compose.onNodeWithTag(tag).fetchSemanticsNode()
-        // Unmerged text descendants retain their own bounds, including the value column.
+        // boundsInRoot includes ancestor graphics-layer transforms. Inspect only rows
+        // explicitly scrolled into the reading area, rather than a partially visible
+        // edge row returned by performScrollToNode's minimal visibility scrolling.
         val nodes = compose.onAllNodes(hasAnyAncestor(hasTestTag(tag)) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Text), useUnmergedTree = true).fetchSemanticsNodes()
         assertTrue("$tag must contain measured row text", nodes.isNotEmpty())
-        nodes.forEach { circleContains(it.boundsInRoot) }
+        nodes.forEach { node ->
+            circleContains(node.boundsInRoot)
+            assertUnclippedText(compose.onNode(SemanticsMatcher("text node ${node.id}") { it.id == node.id }, useUnmergedTree = true))
+        }
         assertTrue(row.boundsInRoot.height > 0)
     }
     private fun assertFirstClearsTime() {
-        val top = compose.onNodeWithTag("console-face").fetchSemanticsNode().boundsInRoot.top
+        val time = compose.onNodeWithContentDescription("console-time", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         val first = compose.onNodeWithTag("console-first").fetchSemanticsNode().boundsInRoot
-        assertTrue("First row must clear the scaffold's TimeText band", first.top >= top + timeBandBottomPx - 1f)
+        assertTrue("First row $first must clear actual TimeText $time", first.top >= time.bottom - 1f)
         assertRowTextInsideCircle("console-first")
     }
     private fun bottomOfList(tag: String, lastIndex: Int) {
@@ -103,10 +138,15 @@ abstract class ConsoleUiContract {
         assertFirstClearsTime()
         capture("console-list")
         // Bring every editable row fully into view and inspect each label and value's measured bounds.
-        listOf(TIME, DISTANCE, "SPEED", "INCLINE", ADD).forEach { field ->
-            compose.onNodeWithTag("console-list").performScrollToNode(hasTestTag("console-row-$field"))
+        listOf(TIME, DISTANCE, "SPEED", "INCLINE", ADD).forEachIndexed { index, field ->
+            compose.onNodeWithTag("console-list").performScrollToIndex(index + 1)
             settle()
             assertRowTextInsideCircle("console-row-$field")
+        }
+        listOf("EASY", "GOOD", "HARD").forEachIndexed { index, effort ->
+            compose.onNodeWithTag("console-list").performScrollToIndex(index + 7)
+            settle()
+            assertRowTextInsideCircle("console-effort-$effort")
         }
         bottomOfList("console-list", 9)
         val last = compose.onNodeWithTag("console-effort-HARD").fetchSemanticsNode().boundsInRoot
@@ -133,18 +173,35 @@ abstract class ConsoleUiContract {
         var result: ConsoleDraft? = null
         render { ConsoleEditor(consoleDraft(), TIME, rememberDialCopy()) { result = it } }
         assertFirstClearsTime()
+        assertPickerNumerals()
         // Picker's accessibility scroll action is also what its rotary input selects.
         compose.onNodeWithContentDescription("Time 1").performSemanticsAction(SemanticsActions.ScrollToIndex) { it(26) }
         compose.onNodeWithContentDescription("Time 2").performSemanticsAction(SemanticsActions.ScrollToIndex) { it(15) }
         settle()
+        compose.onNodeWithTag("console-selected-numeral-0", useUnmergedTree = true).assertTextEquals("26")
+        compose.onNodeWithTag("console-selected-numeral-1", useUnmergedTree = true).assertTextEquals("15")
+        assertPickerNumerals()
         circleContains(compose.onNodeWithTag("console-picker-group").fetchSemanticsNode().boundsInRoot)
         capture("console-editor")
         bottomOfList("console-editor", 1)
         val picker = compose.onNodeWithTag("console-picker-group").fetchSemanticsNode().boundsInRoot
+        assertPickerNumerals()
         val done = compose.onNodeWithTag("console-done").fetchSemanticsNode().boundsInRoot
         assertTrue("Picker must clear Done", picker.bottom <= done.top + 1f)
         compose.onNodeWithTag("console-done").performClick()
         assertEquals(1575, result?.seconds)
+    }
+
+    private fun assertPickerNumerals() {
+        val group = compose.onNodeWithTag("console-picker-group").fetchSemanticsNode().boundsInRoot
+        (0..1).forEach { column ->
+            val text = compose.onNodeWithTag("console-selected-numeral-$column", useUnmergedTree = true)
+            text.assertIsDisplayed()
+            assertUnclippedText(text)
+            val numeral = text.fetchSemanticsNode().boundsInRoot
+            circleContains(numeral)
+            assertTrue("Numeral must fit the PickerGroup", numeral.left >= group.left - 1f && numeral.right <= group.right + 1f)
+        }
     }
 
     @Test fun roundsStepperFitsAndDoneWritesPickedRounds() {
@@ -156,6 +213,7 @@ abstract class ConsoleUiContract {
         compose.onRoot().performRotaryScrollInput { rotateToScrollVertically(48f) }
         settle()
         val value = compose.onNodeWithTag("console-rounds-value").fetchSemanticsNode().boundsInRoot
+        assertUnclippedText(compose.onNodeWithTag("console-rounds-value"))
         circleContains(value)
         val last = compose.onNodeWithTag("console-rounds-stepper").fetchSemanticsNode().boundsInRoot
         val done = compose.onNodeWithTag("console-done").fetchSemanticsNode().boundsInRoot
@@ -210,12 +268,71 @@ abstract class ConsoleUiContract {
         assertNull(result?.outcome()?.total)
     }
 
+    @Test fun dismissedDistanceReopensAtEstimateFromChangedTime() {
+        var draft by mutableStateOf(consoleDraft())
+        var field by mutableStateOf(LIST)
+        lateinit var back: OnBackPressedDispatcher
+        render(scaffold = false) {
+            back = requireNotNull(LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
+            ConsoleFlow(draft, field, 2, rememberDialCopy(), false, { field = it }, { draft = it }, {})
+        }
+        compose.onNodeWithTag("console-list").performScrollToIndex(2)
+        compose.onNodeWithTag("console-row-distance").performClick()
+        compose.onNodeWithContentDescription("Distance 2").performSemanticsAction(SemanticsActions.ScrollToIndex) { it(75) }
+        // The same platform back navigation as dismiss; no draft is committed.
+        compose.runOnIdle { back.onBackPressed() }
+        compose.onNodeWithTag("console-list").performScrollToIndex(1)
+        compose.onNodeWithTag("console-row-time").performClick()
+        compose.onNodeWithContentDescription("Time 1").performSemanticsAction(SemanticsActions.ScrollToIndex) { it(30) }
+        bottomOfList("console-editor", 1)
+        compose.onNodeWithTag("console-done").performClick()
+        assertEquals(1800, draft.seconds)
+        compose.onNodeWithTag("console-list").performScrollToIndex(3)
+        compose.onNodeWithTag("console-row-distance").performClick()
+        bottomOfList("console-editor", 1)
+        compose.onNodeWithTag("console-done").performClick()
+        assertEquals(draft.unit.toMetres(2.98), draft.distance)
+    }
+
+    @Test fun openEditorRestoresUncommittedPickAfterProcessDeath() {
+        val restoration = StateRestorationTester(compose)
+        var result: ConsoleDraft? = null
+        render(scaffold = false, restoration = restoration) {
+            var draft by androidx.compose.runtime.saveable.rememberSaveable(stateSaver = ConsoleDraft.saver) { mutableStateOf(consoleDraft()) }
+            var field by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(TIME) }
+            ConsoleFlow(draft, field, 2, rememberDialCopy(), false, { field = it }, { draft = it; result = it }, {})
+        }
+        compose.onNodeWithContentDescription("Time 1").performSemanticsAction(SemanticsActions.ScrollToIndex) { it(30) }
+        settle()
+        restoration.emulateSavedInstanceStateRestore()
+        bottomOfList("console-editor", 1)
+        compose.onNodeWithTag("console-done").performClick()
+        assertEquals(1800, result?.seconds)
+    }
+
+    @Test fun zeroDistanceCannotBeCommittedAndWholeColumnPreservesHundredths() {
+        var result: ConsoleDraft? = null
+        render { ConsoleEditor(consoleDraft(), DISTANCE, rememberDialCopy()) { result = it } }
+        compose.onNodeWithContentDescription("Distance 1").performSemanticsAction(SemanticsActions.ScrollToIndex) { it(1) }
+        compose.onNodeWithContentDescription("Distance 2").performSemanticsAction(SemanticsActions.ScrollToIndex) { it(0) }
+        compose.onNodeWithTag("console-done").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("Distance 2").performSemanticsAction(SemanticsActions.ScrollToIndex) { it(50) }
+        compose.onNodeWithContentDescription("Distance 1").performSemanticsAction(SemanticsActions.ScrollToIndex) { it(2) }
+        settle()
+        assertPickerNumerals()
+        bottomOfList("console-editor", 1)
+        compose.onNodeWithTag("console-done").performClick()
+        assertEquals(consoleDraft().unit.toMetres(1.50), result?.distance)
+    }
+
     @Test fun timeFloorExplainsWhySaveIsDisabled() {
         val draft = consoleDraft(intervals = true).copy(seconds = 1499, effort = cloud.trotter.log.strength.domain.progression.CardioEffort.EASY)
         render { ConsoleScreen(draft, 2, rememberDialCopy(), false, {}, {}, {}) }
         compose.onNodeWithTag("console-save").assertIsNotEnabled()
-        compose.onNodeWithTag("console-list").performScrollToNode(hasTestTag("console-row-time"))
+        compose.onNodeWithTag("console-list").performScrollToIndex(2)
+        settle()
         compose.onNodeWithTag("console-error-time", useUnmergedTree = true).assertTextEquals("At least 25:00")
+        assertRowTextInsideCircle("console-row-time")
     }
 
     @Test fun overDistanceExplainsTheCorrectionAndDisablesSave() {
@@ -228,5 +345,8 @@ abstract class ConsoleUiContract {
         val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
         error.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
         assertEquals(androidx.compose.ui.graphics.Color(0xFFE5677D), layouts.single().layoutInput.style.color)
+        compose.onNodeWithTag("console-list").performScrollToIndex(3)
+        settle()
+        assertRowTextInsideCircle("console-row-distance")
     }
 }

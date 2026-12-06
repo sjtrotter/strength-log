@@ -29,6 +29,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.rotary.onPreRotaryScrollEvent
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -106,7 +110,19 @@ fun WearApp(
     var consoleSaveFailed by rememberSaveable { mutableStateOf(false) }
     var consoleSaving by remember { mutableStateOf(false) }
     val consoleLifecycle by androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
-    val consoleReceipt = consoleLocal?.receipt?.let { receipt -> snapshot?.let(receipt::reconcile) }
+    var consoleNow by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(consoleLifecycle, isAmbient) {
+        if (!isAmbient && consoleLifecycle.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+            // Recheck the visit date on return and across midnight while the app stays open.
+            while (true) {
+                consoleNow = System.currentTimeMillis()
+                val now = java.time.Instant.ofEpochMilli(consoleNow).atZone(java.time.ZoneId.systemDefault())
+                val midnight = now.toLocalDate().plusDays(1).atStartOfDay(now.zone).toInstant().toEpochMilli()
+                delay((midnight - consoleNow).coerceAtLeast(1L))
+            }
+        }
+    }
+    val consoleReceipt = consoleLocal?.receipt?.let { receipt -> snapshot?.let { receipt.reconcile(it, consoleNow) } }
     LaunchedEffect(consoleLocal, snapshot?.planId, snapshot?.day?.dayId) {
         val local = consoleLocal ?: return@LaunchedEffect
         val snap = snapshot ?: return@LaunchedEffect
@@ -120,7 +136,7 @@ fun WearApp(
                 consoleSaveFailed = false
             }
         }
-        if (local.receipt != null && local.receipt.delta.planId == consoleDraft?.planId && local.receipt.delta.dayId == consoleDraft?.dayId) {
+        if (consoleReceipt != null && consoleReceipt.delta.planId == consoleDraft?.planId && consoleReceipt.delta.dayId == consoleDraft?.dayId) {
             consoleDraft = null
             consoleScreen = DIAL
             consoleAttempt = null
@@ -173,15 +189,21 @@ fun WearApp(
         changeConsoleDraft(draft)
         consoleScreen = LIST
     }
-    LaunchedEffect(consoleReceipt?.delta?.stamp, consoleReceipt?.outcome, isAmbient, consoleScreen, consoleLifecycle) {
+    LaunchedEffect(consoleReceipt?.delta?.stamp, consoleReceipt?.outcome, consoleReceipt?.seen, isAmbient, consoleScreen, consoleLifecycle) {
         val receipt = consoleReceipt ?: return@LaunchedEffect
         if (!isAmbient && consoleScreen == DIAL && receipt.outcome != null && !receipt.seen &&
             consoleLifecycle.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
-            androidx.compose.runtime.withFrameNanos { }
-            // Mark only a foreground frame; a background sync must not consume an unseen receipt.
+            delay(4_000)
+            // Ambient/background transitions cancel the foreground dwell.
             client.markConsoleOutcomeSeen(receipt.delta.stamp)
         }
     }
+    val receiptAwaitingInput = !isAmbient && consoleScreen == DIAL && consoleReceipt?.outcome != null &&
+        consoleReceipt.seen == false && consoleLifecycle.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+    val acknowledgeReceipt by rememberUpdatedState {
+        if (receiptAwaitingInput) consoleReceipt?.let { client.markConsoleOutcomeSeen(it.delta.stamp) }
+    }
+    val receiptCrown = rememberCrownModifier(receiptAwaitingInput) { acknowledgeReceipt() }
     val dayId = snapshot?.day?.dayId
     var localSessionStartedAtMillis by rememberSaveable(snapshot?.planId, dayId, snapshot?.runId) { mutableLongStateOf(0L) }
     val context = LocalContext.current
@@ -470,7 +492,17 @@ fun WearApp(
     OngoingSessionChip(snapshot, localSessionStartedAtMillis)
 
     WearTrackerTheme {
-        Box(Modifier.fillMaxSize().background(Background)) {
+        Box(Modifier.fillMaxSize().background(Background)
+            .onPreRotaryScrollEvent { acknowledgeReceipt(); false }
+            .then(receiptCrown)
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        if (event.changes.any { it.changedToDownIgnoreConsumed() }) acknowledgeReceipt()
+                    }
+                }
+            }) {
             val snap = snapshot
             when {
                 // Ambient outranks loading: a relaunch straight into ambient must
@@ -519,7 +551,7 @@ fun WearApp(
                 else -> WorkoutDial(
                     snap = snap,
                     consoleDraft = consoleDraft,
-                    consoleReceipt = consoleLocal?.receipt,
+                    consoleReceipt = consoleReceipt,
                     consoleSaveFailed = consoleSaveFailed,
                     onOpenConsole = ::openConsole,
                     cardioAnchors = cardioAnchors,

@@ -1,14 +1,11 @@
 package cloud.trotter.log.strength.wear.ui.console
 
-import java.io.File
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-abstract class ConsoleJvmRender : ConsoleUiContract() {
-    override fun screenshotDirectory() = File(requireNotNull(System.getProperty("consoleShots.dir")))
-}
+abstract class ConsoleJvmRender : ConsoleUiContract()
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)

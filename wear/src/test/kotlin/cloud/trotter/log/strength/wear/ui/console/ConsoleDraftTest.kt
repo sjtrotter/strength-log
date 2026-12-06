@@ -6,6 +6,7 @@ import cloud.trotter.log.strength.domain.cardio.MachineEstimate
 import cloud.trotter.log.strength.domain.model.*
 import cloud.trotter.log.strength.domain.progression.CardioEffort
 import cloud.trotter.log.strength.domain.sync.*
+import cloud.trotter.log.strength.domain.units.DistanceUnit
 import kotlin.test.*
 
 class ConsoleDraftTest {
@@ -83,7 +84,7 @@ class ConsoleDraftTest {
             val draft = consoleDraft(activity)
             val field = if (activity == "STAIR_CLIMBER") STEPS else DISTANCE
             val spec = consolePickerSpec(draft, field)
-            (spec.ticks.take(2) + spec.ticks.takeLast(2)).forEach { tick ->
+            (spec.ticks.filter { it > 0 }.take(2) + spec.ticks.takeLast(2)).forEach { tick ->
                 val digits = spec.digits(tick)
                 assertEquals(tick, digits.zip(spec.divisors).sumOf { (digit, divisor) -> digit * divisor })
                 val value = spec.display(tick)
@@ -95,5 +96,18 @@ class ConsoleDraftTest {
         val split = consolePickerSpec(rower, "SPLIT")
         assertEquals(listOf(0), split.options(1, listOf(10)))
         assertEquals(listOf(0), consolePickerSpec(consoleDraft().copy(hints = consoleDraft().hints.copy(distanceUnit = "km")), DISTANCE).options(1, listOf(200)))
+    }
+    @Test fun `distance hundredths retain their indexes between zero and one whole unit`() {
+        val spec = consolePickerSpec(consoleDraft(), DISTANCE)
+        assertEquals((0..99).toList(), spec.options(1, listOf(0)))
+        assertEquals(spec.options(1, listOf(0)), spec.options(1, listOf(1)))
+        assertNull(consoleDraft().picked(DISTANCE, 0.0).distance)
+    }
+    @Test fun `an unknown distance symbol falls back to metres`() {
+        val original = consoleDraft()
+        val draft = original.copy(hints = original.hints.copy(distanceUnit = "future-unit"))
+        assertEquals(DistanceUnit.M, draft.unit)
+        assertEquals("4,000 m", draft.distanceText(4000))
+        assertTrue(consolePickerSpec(draft, DISTANCE).ticks.isNotEmpty())
     }
 }

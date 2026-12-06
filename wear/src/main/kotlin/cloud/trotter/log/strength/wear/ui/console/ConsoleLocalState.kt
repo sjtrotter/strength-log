@@ -4,6 +4,8 @@ import cloud.trotter.log.strength.domain.model.sessionMetres
 import cloud.trotter.log.strength.domain.sync.ConsoleDelta
 import cloud.trotter.log.strength.domain.sync.SyncCodec
 import cloud.trotter.log.strength.domain.sync.WatchSnapshot
+import java.time.Instant
+import java.time.ZoneId
 
 /** Receipt outlives rotation of the suggested day until its outcome has been displayed. */
 data class ConsoleReceipt(val delta: ConsoleDelta, val unit: String, val outcome: String? = null, val seen: Boolean = false) {
@@ -12,10 +14,19 @@ data class ConsoleReceipt(val delta: ConsoleDelta, val unit: String, val outcome
         writeInt(1); writeUTF(SyncCodec.encodeConsoleQueue(listOf(delta))); writeUTF(unit)
         writeUTF(outcome.orEmpty()); writeBoolean(seen)
     }
-    fun reconcile(snapshot: WatchSnapshot): ConsoleReceipt? {
+    fun isCurrentVisit(nowMillis: Long): Boolean {
+        val zone = ZoneId.systemDefault()
+        return Instant.ofEpochMilli(delta.completedAt).atZone(zone).toLocalDate() ==
+            Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+    }
+    fun reconcile(snapshot: WatchSnapshot, nowMillis: Long = System.currentTimeMillis()): ConsoleReceipt? {
         if (snapshot.planId != delta.planId) return null
+        if (!isCurrentVisit(nowMillis)) return null
         if (seen && snapshot.suggestedDayId != delta.dayId) return null
-        return copy(outcome = snapshot.consoleOutcomes.lastOrNull { it.stamp == delta.stamp }?.outcome ?: outcome)
+        val reconciled = copy(outcome = snapshot.consoleOutcomes.lastOrNull { it.stamp == delta.stamp }?.outcome ?: outcome)
+        // A missing phone response must not pin a different visit to this machine face.
+        if (reconciled.outcome == null && snapshot.day.dayId != delta.dayId) return null
+        return reconciled
     }
     companion object {
         fun decode(text: String): ConsoleReceipt = decodeConsoleState(text) {

@@ -16,6 +16,7 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
 import androidx.wear.compose.material3.*
@@ -60,7 +61,10 @@ internal fun consolePickerSpec(draft: ConsoleDraft, key: String): ConsolePickerS
             } else if (draft.atGoalEdited) draft.atGoal else outcome.atGoal?.value
             val metres = draft.unit == DistanceUnit.M
             val scale = if (metres) 0.1 else 100.0
-            spec(ConsolePickers.distanceOptions(draft.unit).map { (it * scale).roundToInt() }, listOf(100, 1),
+            val ticks = ConsolePickers.distanceOptions(draft.unit).map { (it * scale).roundToInt() }
+            // Keep 00..99 at zero whole units too, so changing the whole column
+            // preserves the fraction's index. Done rejects the otherwise invalid 0.00.
+            spec(if (metres) ticks else listOf(0) + ticks, listOf(100, 1),
                 current?.let { (draft.unit.fromMetres(it) * scale).roundToInt() }, scale = scale,
                 separator = if (metres) "" else ".", suffix = if (metres) "0 m" else draft.unit.symbol)
         }
@@ -89,7 +93,12 @@ internal fun ConsoleDraft.picked(key: String, value: Double?): ConsoleDraft = wh
 
 @Composable
 internal fun ConsoleEditor(draft: ConsoleDraft, field: String, copy: DialCopy, onDone: (ConsoleDraft) -> Unit) {
-    val title = consoleRows(draft, copy).first { it.key == field }.label
+    val row = consoleRows(draft, copy).firstOrNull { it.key == field }
+    val title = row?.label ?: copy.logOnPhone
+    if (row == null || field == ADD) {
+        ConsoleEditorFrame(title, copy, onDone = { onDone(draft) }) { ConsoleText(copy.logOnPhone) }
+        return
+    }
     if (field == ROUNDS) {
         RoundsStepper(draft, copy, onDone)
         return
@@ -114,18 +123,28 @@ internal fun ConsoleEditor(draft: ConsoleDraft, field: String, copy: DialCopy, o
     }
     val tick = prefix.zip(spec.divisors).sumOf { (digit, divisor) -> digit * divisor }
     val value = if (blank) null else spec.display(tick)
-    ConsoleEditorFrame(title, copy, onDone = { onDone(draft.picked(field, value)) }) {
+    val valid = value == null || (field != DISTANCE && field != AT_GOAL) || draft.unit.toMetres(value) != null
+    ConsoleEditorFrame(title, copy, doneEnabled = valid, onDone = { onDone(draft.picked(field, value)) }) {
         val width = LocalConfiguration.current.screenWidthDp.dp * 0.76f
         val height = LocalConfiguration.current.screenHeightDp.dp * 0.43f
+        val measurer = rememberTextMeasurer()
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val separatorPx = if (spec.separator.isEmpty()) 0 else measurer.measure(spec.separator, MaterialTheme.typography.bodyMedium).size.width
+        val suffixPx = if (spec.suffix.isEmpty()) 0 else measurer.measure(spec.suffix, MaterialTheme.typography.bodyMedium).size.width
+        val separatorWidth = with(density) { separatorPx.toDp() }
+        val suffixWidth = with(density) { suffixPx.toDp() }
+        // Divide whole pixels so rounding each column cannot make the row wider than its group.
+        val columnWidth = with(density) { ((width.roundToPx() - separatorPx * (states.size - 1) - suffixPx) / states.size).toDp() }
         PickerGroup(selectedPickerState = states[selectedColumn], autoCenter = false,
             modifier = Modifier.width(width).height(height).testTag("console-picker-group")) {
             states.forEachIndexed { column, state ->
-                if (column > 0 && spec.separator.isNotEmpty()) ConsoleText(spec.separator)
+                if (column > 0 && spec.separator.isNotEmpty()) Text(spec.separator,
+                    style = MaterialTheme.typography.bodyMedium, modifier = Modifier.width(separatorWidth), maxLines = 1)
                 val offset = if (column == 0 && spec.nullable) 1 else 0
                 PickerGroupItem(pickerState = state, selected = selectedColumn == column,
                     onSelected = { selectedColumn = column },
                     contentDescription = { "$title ${column + 1}" },
-                    modifier = Modifier.width(width / (states.size + if (spec.suffix.isNotEmpty()) 1 else 0)).fillMaxHeight().testTag("console-picker-$column"),
+                    modifier = Modifier.width(columnWidth).fillMaxHeight().testTag("console-picker-$column"),
                     option = { index, _ ->
                         val text = if (index < offset) NONE else {
                             val digit = columns[column][(index - offset).coerceIn(columns[column].indices)]
@@ -133,10 +152,12 @@ internal fun ConsoleEditor(draft: ConsoleDraft, field: String, copy: DialCopy, o
                             else if (column > 0 && spec.divisors[column - 1] / spec.divisors[column] == 100) "%02d".format(digit)
                             else if (spec.separator == ":" && column > 0) "%02d".format(digit) else digit.toString()
                         }
-                        Text(text, style = MaterialTheme.typography.numeralSmall, maxLines = 1)
+                        Text(text, style = MaterialTheme.typography.numeralSmall, maxLines = 1,
+                            modifier = Modifier.testTag(if (index == state.selectedOptionIndex) "console-selected-numeral-$column" else "console-numeral-$column-$index"))
                     })
             }
-            if (spec.suffix.isNotEmpty()) ConsoleText(spec.suffix)
+            if (spec.suffix.isNotEmpty()) Text(spec.suffix, style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.width(suffixWidth), maxLines = 1)
         }
     }
 }
@@ -168,11 +189,11 @@ internal fun RoundsStepper(draft: ConsoleDraft, copy: DialCopy, onDone: (Console
 }
 
 @Composable
-private fun ConsoleEditorFrame(title: String, copy: DialCopy, onDone: () -> Unit, content: @Composable () -> Unit) {
+private fun ConsoleEditorFrame(title: String, copy: DialCopy, doneEnabled: Boolean = true, onDone: () -> Unit, content: @Composable () -> Unit) {
     val state = rememberTransformingLazyColumnState()
     val transformation = rememberTransformationSpec()
     ScreenScaffold(scrollState = state, contentPadding = consolePadding(),
-        edgeButton = { EdgeButton(onClick = onDone, modifier = Modifier.testTag("console-done")) { ConsoleText(copy.editorDone) } }) { padding ->
+        edgeButton = { EdgeButton(onClick = onDone, enabled = doneEnabled, modifier = Modifier.testTag("console-done")) { ConsoleText(copy.editorDone) } }) { padding ->
         TransformingLazyColumn(state = state, contentPadding = padding, rotaryScrollableBehavior = null,
             modifier = Modifier.fillMaxSize().testTag("console-editor")) {
             item {

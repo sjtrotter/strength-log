@@ -74,14 +74,6 @@ jobs:
         run: ./gradlew :app:testDebugUnitTest --tests '*StoreScreenshotsTest' --tests '*ListingImagesTest' --tests '*WorkoutSetScreenPreviewShotsTest' --tests '*ProgressionPreviewShotsTest' --tests '*SetupFlowPreviewShotsTest' :wear:testDebugUnitTest --tests '*StoreScreenshotsTest' -PstoreShots=true
         timeout-minutes: 20
 
-      - name: Keep watch console renders
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: watch-console-renders
-          path: wear/build/outputs/console/
-          if-no-files-found: error
-
       - name: Check store screenshots
         run: python scripts/check_store_shots.py app/build/outputs/store wear/build/outputs/store
 
@@ -150,7 +142,7 @@ jobs:
           profile: wearos_large_round
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           script: |
-            ./gradlew :wear:connectedDebugAndroidTest
+            ./gradlew :wear:connectedDebugAndroidTest -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true
             adb pull /sdcard/Android/data/cloud.trotter.log.strength/files/console-renders wear/build/outputs/console-emulator
       - name: Keep Wear emulator renders and reports
         if: always()

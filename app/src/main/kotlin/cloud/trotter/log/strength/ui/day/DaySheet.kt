@@ -45,6 +45,7 @@ internal fun DaySheet(
     onClearChecks: () -> Unit,
     onDismiss: () -> Unit,
     onDiscardWorkout: () -> Unit = {},
+    onReportProblem: () -> Unit = {},
 ) {
     val selectedKey = (state.workout?.shown as? WorkoutSelection.Shown.Group)?.key
     var menuOpen by remember { mutableStateOf(false) }
@@ -67,6 +68,8 @@ internal fun DaySheet(
                                     if (state.beforeStart) R.string.day_menu_drop_changes else R.string.day_menu_clear_checks)) },
                                     onClick = { menuOpen = false; onDismiss(); onDiscardWorkout() })
                             }
+                            DropdownMenuItem(text = { Text(stringResource(R.string.settings_diagnostics)) },
+                                onClick = { menuOpen = false; onDismiss(); onReportProblem() })
                         }
                     }
                 }

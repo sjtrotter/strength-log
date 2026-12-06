@@ -1,14 +1,11 @@
 package cloud.trotter.log.strength.ui
 
 import cloud.trotter.log.strength.diag.LocalDiagLog
-import cloud.trotter.log.strength.diag.DiagnosticsViewModel
+import cloud.trotter.log.strength.diag.rememberShareDiagnostics
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.launch
-import java.io.IOException
 import androidx.activity.compose.LocalActivity
 import androidx.core.app.ActivityCompat
 import cloud.trotter.log.strength.run.LocationAnswer
@@ -279,6 +276,7 @@ fun AppNavHost(startViewModel: StartDestinationViewModel = hiltViewModel()) {
                 onFinishSession = { navController.finishWorkout() },
                 onEditPlan = { navController.navigate(Routes.day(it.dayId, it.planId, openEditor = true)) },
                 onBack = { navController.popBackStack() },
+                onReportProblem = rememberShareDiagnostics(),
             )
         }
         listOf(
@@ -300,6 +298,7 @@ fun AppNavHost(startViewModel: StartDestinationViewModel = hiltViewModel()) {
                     onFinishSession = { navController.finishWorkout() },
                     onEditPlan = { navController.navigate(Routes.day(it.dayId, it.planId, openEditor = true)) },
                     onBack = { navController.popBackStack() },
+                    onReportProblem = rememberShareDiagnostics(),
                 )
             }
         }
@@ -526,6 +525,7 @@ internal fun DayRoute(
     onBack: () -> Unit = onFinishSession,
     viewModel: DayViewModel = hiltViewModel(),
     onEditPlan: (DaySelection) -> Unit = {},
+    onReportProblem: () -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val dayEditState by viewModel.dayEditState.collectAsStateWithLifecycle()
@@ -746,6 +746,7 @@ internal fun DayRoute(
             },
             onBack = onBack,
             nowMillis = viewModel.nowMillis,
+            onReportProblem = onReportProblem,
             removedSets = removedSets,
             consoleState = consoleState, consoleOpen = consoleOpen, consoleSaving = consoleSaving,
             consoleFailed = consoleFailed, consoleCollision = consoleCollision,
@@ -780,11 +781,8 @@ private fun SetupRoute(
     onOpenBackup: () -> Unit,
     onOpenLicenses: () -> Unit,
     viewModel: SetupViewModel = hiltViewModel(),
-    diagnostics: DiagnosticsViewModel = hiltViewModel(),
 ) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var sharingDiagnostics by remember { mutableStateOf(false) }
+    val onShareDiagnostics = rememberShareDiagnostics()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     SetupScreen(
         state = state,
@@ -807,20 +805,7 @@ private fun SetupRoute(
             onCreateCustomExercise = onCreateCustomExercise,
             onOpenBackup = onOpenBackup,
             onOpenLicenses = onOpenLicenses,
-            onShareDiagnostics = {
-                if (!sharingDiagnostics) {
-                    sharingDiagnostics = true
-                    scope.launch {
-                        try {
-                            context.startActivity(diagnostics.shareIntent())
-                        } catch (_: IOException) {
-                            // A full or unavailable cache cannot produce a shareable file.
-                        } finally {
-                            sharingDiagnostics = false
-                        }
-                    }
-                }
-            },
+            onShareDiagnostics = onShareDiagnostics,
             onBack = onBack,
         ),
     )

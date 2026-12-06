@@ -1,5 +1,8 @@
 package cloud.trotter.log.strength.wear.data
 
+import cloud.trotter.log.strength.domain.sync.ConsoleDelta
+import cloud.trotter.log.strength.wear.ui.console.ConsoleDraft
+import cloud.trotter.log.strength.wear.ui.console.ConsoleLocalState
 import cloud.trotter.log.strength.domain.sync.ExerciseSwapDelta
 import cloud.trotter.log.strength.domain.sync.CardioDelta
 import cloud.trotter.log.strength.domain.sync.SetEditDelta
@@ -12,6 +15,13 @@ import kotlinx.coroutines.flow.Flow
  * (`DataClient` for [snapshotFlow], `MessageClient` for [sendEdit]).
  */
 interface WatchTrackerClient {
+    /** Authoritative durable console state, including the receipt after an atomic Save. */
+    fun consoleStateFlow(): Flow<ConsoleLocalState>
+    fun writeConsoleDraft(draft: ConsoleDraft)
+    fun markConsoleOutcomeSeen(stamp: Long)
+
+    /** Persists queue, draft removal and receipt before invoking [onQueued]; application-owned. */
+    fun sendConsole(delta: ConsoleDelta, onQueued: (Long) -> Unit, onFailure: () -> Unit)
 
     /** The current [WatchSnapshot], replayed to new collectors and updated in place. */
     fun snapshotFlow(): Flow<WatchSnapshot>

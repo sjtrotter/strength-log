@@ -59,6 +59,7 @@ data class BandContent(
 enum class DialTap {
     NONE,
     OPEN_WORKOUT,
+    OPEN_CONSOLE,
     START_SET,
     TICK,
     SKIP_REST,

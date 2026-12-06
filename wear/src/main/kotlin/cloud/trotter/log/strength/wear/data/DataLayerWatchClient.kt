@@ -1,6 +1,8 @@
 package cloud.trotter.log.strength.wear.data
 
 import android.util.Log
+import cloud.trotter.log.strength.domain.sync.ConsoleDelta
+import cloud.trotter.log.strength.wear.ui.console.ConsoleDraft
 import cloud.trotter.log.strength.domain.sync.ExerciseSwapDelta
 import cloud.trotter.log.strength.domain.sync.CardioDelta
 import cloud.trotter.log.strength.domain.sync.SetEditDelta
@@ -9,6 +11,7 @@ import cloud.trotter.log.strength.domain.sync.WatchSnapshot
 import cloud.trotter.log.strength.domain.sync.WearSyncPaths
 import cloud.trotter.log.strength.domain.sync.applyDelta
 import kotlin.random.Random
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -77,7 +80,11 @@ class DataLayerWatchClient(
     /** Serializes the cache prime and live listener through one freshness decision. */
     private val installing = Mutex()
 
+    // UI mutations enter synchronously and commit in tap order, even on a multithreaded app scope.
+    private val consoleWrites = Channel<suspend () -> Unit>(Channel.UNLIMITED)
+
     init {
+        scope.launch { for (write in consoleWrites) guarded("writing console state", write) }
         scope.launch { prime() }
         link.snapshotChanges()
             .retryingRegistration("snapshots")
@@ -95,6 +102,37 @@ class DataLayerWatchClient(
             .onEach { guarded("draining on reconnect") { drainQueue() } }
             .launchIn(scope)
     }
+
+    private fun writeConsoleState(write: suspend () -> Unit) {
+        check(consoleWrites.trySend(write).isSuccess)
+    }
+
+    override fun consoleStateFlow() = queue.consoleStateFlow()
+
+    override fun writeConsoleDraft(draft: ConsoleDraft) = writeConsoleState {
+        installing.withLock {
+            val snapshot = snapshots.value
+            if (snapshot == null || draft.belongsTo(snapshot)) queue.writeConsoleDraft(draft)
+        }
+    }
+
+    override fun markConsoleOutcomeSeen(stamp: Long) = writeConsoleState {
+        installing.withLock { queue.markConsoleOutcomeSeen(stamp, snapshots.value) }
+    }
+
+    override fun sendConsole(delta: ConsoleDelta, onQueued: (Long) -> Unit, onFailure: () -> Unit) =
+        writeConsoleState {
+            val receipt = try {
+                installing.withLock { queue.saveConsole(delta) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                onFailure()
+                throw failure
+            }
+            onQueued(receipt.delta.stamp)
+            launchSend("sending console") { sendConsoleMessage(receipt.delta) }
+        }
 
     override fun snapshotFlow(): Flow<WatchSnapshot> = snapshots.filterNotNull()
 
@@ -236,6 +274,7 @@ class DataLayerWatchClient(
         queue.all().forEach { send(it) }
         queue.allSwaps().forEach { sendSwapMessage(it) }
         queue.allCardio().forEach { sendCardioMessage(it) }
+        queue.allConsole().forEach { sendConsoleMessage(it) }
     }
 
     private suspend fun send(delta: SetEditDelta) =
@@ -243,6 +282,9 @@ class DataLayerWatchClient(
 
     private suspend fun sendSwapMessage(swap: ExerciseSwapDelta) =
         link.send(WearSyncPaths.EXERCISE_SWAP, SyncCodec.encodeSwap(swap))
+
+    private suspend fun sendConsoleMessage(delta: ConsoleDelta) =
+        link.send(WearSyncPaths.CONSOLE, SyncCodec.encodeConsole(delta))
 
     private suspend fun sendCardioMessage(delta: CardioDelta) =
         link.send(WearSyncPaths.CARDIO, SyncCodec.encodeCardio(delta))

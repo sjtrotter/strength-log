@@ -18,8 +18,14 @@ android {
         applicationId = "cloud.trotter.log.strength"
         minSdk = 30
         targetSdk = 37
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionCode = (providers.gradleProperty("STRENGTHLOG_VERSION_CODE").orNull?.toInt() ?: 0) + 1
         versionName = providers.gradleProperty("STRENGTHLOG_VERSION_NAME").orNull ?: "0.1"
+    }
+
+    sourceSets {
+        getByName("test").kotlin.srcDir("src/testFixtures/kotlin")
+        getByName("androidTest").kotlin.srcDir("src/testFixtures/kotlin")
     }
 
     // Same four locally-supplied properties as :app (docs/RELEASE.md) — one
@@ -94,6 +100,7 @@ dependencies {
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.wear.compose.material)
+    implementation(libs.androidx.wear.compose.material3)
     implementation(libs.androidx.wear.compose.foundation)
     implementation(libs.androidx.wear.ambient)
     // Wear OngoingActivity: wraps the "workout in progress" notification so the
@@ -122,6 +129,10 @@ dependencies {
     implementation(libs.androidx.datastore.preferences)
     debugImplementation(libs.androidx.compose.ui.tooling)
     implementation(libs.androidx.compose.ui.tooling.preview)
+
+    // The same Compose contract runs on Robolectric and CI's round Wear emulator.
+    androidTestImplementation(platform(libs.androidx.compose.bom))
+    androidTestImplementation(libs.androidx.compose.ui.test.junit4)
 
     testImplementation(libs.kotlin.test.junit5)
     testImplementation(libs.kotlinx.coroutines.test)

@@ -20,6 +20,24 @@ import kotlin.test.assertTrue
  * or once the phone has moved to a different suggested day.
  */
 class PendingEditsTest {
+    @Test
+    fun `reconcileConsole keeps a queued entry until its stamp is processed and ignores loggedStartedAt`() {
+        val delta = cloud.trotter.log.strength.wear.ui.console.consoleDelta()
+        val snap = cloud.trotter.log.strength.wear.ui.console.consoleSnapshot().copy(
+            cardio = cloud.trotter.log.strength.domain.model.CardioSuggestion("Plan", "", false, loggedStartedAt = delta.startedAt),
+            cardioAckStamp = delta.stamp + 1,
+        )
+        listOf(snap, snap.copy(planId = 2), snap.copy(day = snap.day.copy(dayId = "B")),
+            snap.copy(cardioAckedStamps = listOf(delta.stamp + 1))).forEach {
+            assertEquals(listOf(delta), PendingEdits.reconcileConsole(listOf(delta), it))
+        }
+        assertTrue(PendingEdits.reconcileConsole(listOf(delta), snap.copy(cardioAckedStamps = listOf(delta.stamp))).isEmpty())
+        listOf("ACCEPTED", "DUPLICATE", "REJECTED").forEach { outcome ->
+            assertTrue(PendingEdits.reconcileConsole(listOf(delta), snap.copy(consoleOutcomes = listOf(
+                cloud.trotter.log.strength.domain.sync.WatchConsoleOutcome(delta.stamp, outcome)))).isEmpty())
+        }
+    }
+
 
     @Test
     fun `same plan and day settle edits and swaps for a removed slot`() {

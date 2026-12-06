@@ -33,6 +33,8 @@ import cloud.trotter.log.strength.wear.theme.WearConsoleTheme
 import cloud.trotter.log.strength.wear.theme.dayAccent
 import cloud.trotter.log.strength.wear.ui.rememberDialCopy
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Rule
@@ -318,22 +320,28 @@ abstract class ConsoleUiContract {
 
     @Test fun zeroDistanceCannotBeCommittedAndWholeColumnPreservesHundredths() {
         var result: ConsoleDraft? = null
-        render { ConsoleEditor(consoleDraft(), DISTANCE, rememberDialCopy()) { result = it } }
-        compose.onNodeWithContentDescription("Distance 1").performSemanticsAction(SemanticsActions.ScrollToIndex) { it(1) }
-        settle()
-        compose.onNodeWithContentDescription("Distance 2").performSemanticsAction(SemanticsActions.ScrollToIndex) { it(0) }
-        // Picker scroll actions launch a coroutine; prove 0.00 is selected before
-        // checking Done, rather than inspecting the previous reading's enabled state.
-        settle()
+        // Seed the editor at 0.00; converting through picked() would reject zero.
+        val draft = consoleDraft().copy(distance = 0, distanceEdited = true)
+        lateinit var pickerState: ConsolePickerState
+        lateinit var scope: CoroutineScope
+        render {
+            pickerState = rememberConsolePickerState(draft, DISTANCE)
+            scope = rememberCoroutineScope()
+            ConsoleEditor(draft, DISTANCE, rememberDialCopy(), pickerState) { result = it }
+        }
         compose.onNodeWithTag("console-selected-numeral-0", useUnmergedTree = true).assertTextEquals("0")
         compose.onNodeWithTag("console-selected-numeral-1", useUnmergedTree = true).assertTextEquals("00")
         bottomOfList("console-editor", 1)
         compose.onNodeWithTag("console-done").assertIsNotEnabled()
         compose.onNodeWithTag("console-done").performClick()
         assertNull("Disabled Done must not commit zero distance", result)
-        compose.onNodeWithContentDescription("Distance 2").performSemanticsAction(SemanticsActions.ScrollToIndex) { it(50) }
+        // Drive the editor's actual picker states directly, without accessibility scrolling.
+        compose.runOnIdle { scope.launch { pickerState.states[1].scrollToOption(50) } }
         settle()
-        compose.onNodeWithContentDescription("Distance 1").performSemanticsAction(SemanticsActions.ScrollToIndex) { it(2) }
+        compose.onNodeWithTag("console-selected-numeral-0", useUnmergedTree = true).assertTextEquals("0")
+        compose.onNodeWithTag("console-selected-numeral-1", useUnmergedTree = true).assertTextEquals("50")
+        // Whole-column index 0 is blank, 1 is zero, and 2 is one whole unit.
+        compose.runOnIdle { scope.launch { pickerState.states[0].scrollToOption(2) } }
         settle()
         compose.onNodeWithTag("console-selected-numeral-0", useUnmergedTree = true).assertTextEquals("1")
         compose.onNodeWithTag("console-selected-numeral-1", useUnmergedTree = true).assertTextEquals("50")

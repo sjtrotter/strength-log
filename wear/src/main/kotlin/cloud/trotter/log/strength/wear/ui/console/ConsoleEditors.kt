@@ -92,20 +92,16 @@ internal fun ConsoleDraft.picked(key: String, value: Double?): ConsoleDraft = wh
     else -> pickNumber(MachineNumber.valueOf(key), value)
 }
 
+internal class ConsolePickerState(
+    val spec: ConsolePickerSpec,
+    val states: List<PickerState>,
+    val columns: List<List<Int>>,
+    val value: Double?,
+)
+
 @Composable
-internal fun ConsoleEditor(draft: ConsoleDraft, field: String, copy: DialCopy, onDone: (ConsoleDraft) -> Unit) {
-    val row = consoleRows(draft, copy).firstOrNull { it.key == field }
-    val title = row?.label ?: copy.logOnPhone
-    if (row == null || field == ADD) {
-        ConsoleEditorFrame(title, copy, onDone = { onDone(draft) }) { ConsoleText(copy.logOnPhone) }
-        return
-    }
-    if (field == ROUNDS) {
-        RoundsStepper(draft, copy, onDone)
-        return
-    }
+internal fun rememberConsolePickerState(draft: ConsoleDraft, field: String): ConsolePickerState {
     val spec = remember(draft, field) { consolePickerSpec(draft, field) }
-    var selectedColumn by rememberSaveable(field) { mutableIntStateOf(0) }
     val states = mutableListOf<PickerState>()
     val columns = mutableListOf<List<Int>>()
     val prefix = mutableListOf<Int>()
@@ -124,6 +120,30 @@ internal fun ConsoleEditor(draft: ConsoleDraft, field: String, copy: DialCopy, o
     }
     val tick = prefix.zip(spec.divisors).sumOf { (digit, divisor) -> digit * divisor }
     val value = if (blank) null else spec.display(tick)
+    return ConsolePickerState(spec, states, columns, value)
+}
+
+@Composable
+internal fun ConsoleEditor(
+    draft: ConsoleDraft, field: String, copy: DialCopy,
+    pickerState: ConsolePickerState? = null, onDone: (ConsoleDraft) -> Unit,
+) {
+    val row = consoleRows(draft, copy).firstOrNull { it.key == field }
+    val title = row?.label ?: copy.logOnPhone
+    if (row == null || field == ADD) {
+        ConsoleEditorFrame(title, copy, onDone = { onDone(draft) }) { ConsoleText(copy.logOnPhone) }
+        return
+    }
+    if (field == ROUNDS) {
+        RoundsStepper(draft, copy, onDone)
+        return
+    }
+    val state = pickerState ?: rememberConsolePickerState(draft, field)
+    val spec = state.spec
+    val states = state.states
+    val columns = state.columns
+    val value = state.value
+    var selectedColumn by rememberSaveable(field) { mutableIntStateOf(0) }
     val valid = value == null || (field != DISTANCE && field != AT_GOAL) || draft.unit.toMetres(value) != null
     ConsoleEditorFrame(title, copy, doneEnabled = valid, onDone = { onDone(draft.picked(field, value)) }) {
         val width = LocalConfiguration.current.screenWidthDp.dp * 0.76f

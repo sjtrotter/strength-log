@@ -51,7 +51,7 @@ class PendingEditStore(
     suspend fun writeConsoleDraft(draft: ConsoleDraft) {
         dataStore.edit { prefs ->
             // A delayed UI mirror may never resurrect a draft after Save.
-            val receipt = prefs[CONSOLE_RECEIPT]?.let(ConsoleReceipt::decode)?.takeIf { it.isCurrentVisit(nowMillis()) }
+            val receipt = prefs[CONSOLE_RECEIPT]?.let(ConsoleReceipt::decode)?.takeIf { it.shouldRetain(nowMillis()) }
             if (receipt == null) prefs.remove(CONSOLE_RECEIPT)
             if (receipt == null || receipt.delta.planId != draft.planId || receipt.delta.dayId != draft.dayId) {
                 prefs[CONSOLE_DRAFT] = draft.encode()
@@ -63,7 +63,7 @@ class PendingEditStore(
     suspend fun saveConsole(delta: ConsoleDelta): ConsoleReceipt {
         var receipt: ConsoleReceipt? = null
         dataStore.edit { prefs ->
-            val existing = prefs[CONSOLE_RECEIPT]?.let(ConsoleReceipt::decode)?.takeIf { it.isCurrentVisit(nowMillis()) }
+            val existing = prefs[CONSOLE_RECEIPT]?.let(ConsoleReceipt::decode)?.takeIf { it.shouldRetain(nowMillis()) }
             if (existing != null && existing.delta.planId == delta.planId && existing.delta.dayId == delta.dayId) {
                 receipt = existing
             } else {

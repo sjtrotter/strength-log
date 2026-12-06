@@ -122,7 +122,7 @@ fun WearApp(
             }
         }
     }
-    val consoleReceipt = consoleLocal?.receipt?.let { receipt -> snapshot?.let { receipt.reconcile(it, consoleNow) } }
+    val consoleReceipt = consoleLocal?.receipt?.let { receipt -> snapshot?.let { receipt.visibleAgainst(it, consoleNow) } }
     LaunchedEffect(consoleLocal, snapshot?.planId, snapshot?.day?.dayId) {
         val local = consoleLocal ?: return@LaunchedEffect
         val snap = snapshot ?: return@LaunchedEffect

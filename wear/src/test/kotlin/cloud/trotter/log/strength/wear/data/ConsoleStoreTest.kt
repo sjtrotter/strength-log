@@ -3,6 +3,11 @@ package cloud.trotter.log.strength.wear.data
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.*
 import cloud.trotter.log.strength.domain.sync.WatchConsoleOutcome
+import cloud.trotter.log.strength.wear.ui.DialFace
+import cloud.trotter.log.strength.wear.ui.DialInputs
+import cloud.trotter.log.strength.wear.ui.DialTap
+import cloud.trotter.log.strength.wear.ui.SetPhase
+import cloud.trotter.log.strength.wear.ui.dialUiState
 import cloud.trotter.log.strength.wear.ui.console.*
 import java.io.File
 import java.time.Instant
@@ -107,6 +112,69 @@ class ConsoleStoreTest {
         }
     }
 
+    @Test fun `day B before its outcome retains the receipt across death then displays Logged 25 minutes`() = runTest {
+        val draft = savableConsoleDraft()
+        store.writeConsoleDraft(draft)
+        val saved = store.saveConsole(draft.delta(nowMillis))
+        val moved = consoleSnapshot().let { it.copy(suggestedDayId = "B", day = it.day.copy(dayId = "B"),
+            cardioBlock = null, consoleHints = null) }
+        store.reconcileAgainst(moved)
+        assertEquals(saved, store.consoleStateFlow().first().receipt)
+        assertEquals(listOf(saved.delta), store.allConsole())
+        assertNull(saved.visibleAgainst(moved, nowMillis))
+
+        val restored = restoredStore()
+        val waiting = assertNotNull(restored.consoleStateFlow().first().receipt)
+        assertEquals(saved, waiting)
+        assertNull(waiting.visibleAgainst(moved, nowMillis))
+        val accepted = moved.copy(consoleOutcomes = listOf(WatchConsoleOutcome(saved.delta.stamp, "ACCEPTED")))
+        restored.reconcileAgainst(accepted)
+        assertTrue(restored.allConsole().isEmpty())
+        val receipt = assertNotNull(restored.consoleStateFlow().first().receipt?.visibleAgainst(accepted, nowMillis))
+        val face = dialUiState(DialInputs(accepted, 0, SetPhase.READY, DialFace.OVERVIEW, 0, null, consoleReceipt = receipt))
+        assertEquals("Logged 25:00", face.disc.lines.flatMap { it.spans }.joinToString("") { it.text })
+        assertEquals(DialTap.NONE, face.tap)
+        restored.markConsoleOutcomeSeen(saved.delta.stamp, accepted)
+        assertNull(restored.consoleStateFlow().first().receipt)
+    }
+
+    @Test fun `an explicit processed stamp settles an unanswered receipt outside its visit`() = runTest {
+        val draft = savableConsoleDraft()
+        store.writeConsoleDraft(draft)
+        val saved = store.saveConsole(draft.delta(nowMillis))
+        val moved = consoleSnapshot().let { it.copy(suggestedDayId = "B", day = it.day.copy(dayId = "B")) }
+        store.reconcileAgainst(moved.copy(cardioAckedStamps = listOf(saved.delta.stamp + 1)))
+        assertEquals(saved, store.consoleStateFlow().first().receipt)
+        assertEquals(listOf(saved.delta), store.allConsole())
+        store.reconcileAgainst(moved.copy(cardioAckedStamps = listOf(saved.delta.stamp)))
+        assertNull(store.consoleStateFlow().first().receipt)
+        assertTrue(store.allConsole().isEmpty())
+    }
+
+    @Test fun `an unseen outcome saved before midnight survives restore and draft writes until acknowledged`() = runTest {
+        val zone = ZoneId.systemDefault()
+        nowMillis = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate().atTime(23, 59, 59)
+            .atZone(zone).toInstant().toEpochMilli()
+        val draft = savableConsoleDraft()
+        store.writeConsoleDraft(draft)
+        val saved = store.saveConsole(draft.delta(nowMillis))
+        val snapshot = consoleSnapshot().copy(consoleOutcomes = listOf(WatchConsoleOutcome(saved.delta.stamp, "ACCEPTED")))
+        store.reconcileAgainst(snapshot)
+        val unseen = assertNotNull(store.consoleStateFlow().first().receipt)
+        nowMillis += 2_000
+        assertNotNull(unseen.visibleAgainst(snapshot, nowMillis))
+        val restored = restoredStore()
+        restored.reconcileAgainst(snapshot)
+        restored.writeConsoleDraft(draft)
+        assertNull(restored.consoleStateFlow().first().draft)
+        assertEquals(unseen, restored.consoleStateFlow().first().receipt)
+        assertEquals(unseen, restored.saveConsole(draft.delta(nowMillis)))
+        restored.markConsoleOutcomeSeen(saved.delta.stamp, snapshot)
+        assertNull(restored.consoleStateFlow().first().receipt)
+        restored.writeConsoleDraft(draft)
+        assertEquals(draft, restored.consoleStateFlow().first().draft)
+    }
+
     @Test fun `displayed receipt expires next local day even when the plan suggests A again`() = runTest {
         val draft = savableConsoleDraft()
         store.writeConsoleDraft(draft)
@@ -129,9 +197,15 @@ class ConsoleStoreTest {
         val draft = savableConsoleDraft()
         store.writeConsoleDraft(draft)
         val receipt = store.saveConsole(draft.delta(nowMillis))
-        assertNotNull(receipt.reconcile(consoleSnapshot(), nowMillis))
+        assertEquals(receipt, receipt.visibleAgainst(consoleSnapshot(), nowMillis))
         val moved = consoleSnapshot().let { it.copy(suggestedDayId = "B", day = it.day.copy(dayId = "B")) }
-        assertNull(receipt.reconcile(moved, nowMillis))
+        store.reconcileAgainst(moved)
+        assertEquals(receipt, store.consoleStateFlow().first().receipt)
+        assertNull(receipt.visibleAgainst(moved, nowMillis))
+        val foreign = moved.copy(planId = 2)
+        store.reconcileAgainst(foreign)
+        assertEquals(receipt, store.consoleStateFlow().first().receipt)
+        assertNull(receipt.visibleAgainst(foreign, nowMillis))
         nowMillis = Instant.ofEpochMilli(nowMillis).atZone(ZoneId.systemDefault()).plusDays(1).toInstant().toEpochMilli()
         assertNull(receipt.reconcile(consoleSnapshot(), nowMillis))
         store.reconcileAgainst(consoleSnapshot())

@@ -19,15 +19,24 @@ data class ConsoleReceipt(val delta: ConsoleDelta, val unit: String, val outcome
         return Instant.ofEpochMilli(delta.completedAt).atZone(zone).toLocalDate() ==
             Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
     }
+    // Unanswered saves expire with the visit; unseen outcomes get a foreground turn even after midnight.
+    fun shouldRetain(nowMillis: Long): Boolean = isCurrentVisit(nowMillis) || (outcome != null && !seen)
+
+    /** Durable reconciliation; an unanswered receipt can wait behind another visit's face. */
     fun reconcile(snapshot: WatchSnapshot, nowMillis: Long = System.currentTimeMillis()): ConsoleReceipt? {
-        if (snapshot.planId != delta.planId) return null
-        if (!isCurrentVisit(nowMillis)) return null
-        if (seen && snapshot.suggestedDayId != delta.dayId) return null
         val reconciled = copy(outcome = snapshot.consoleOutcomes.lastOrNull { it.stamp == delta.stamp }?.outcome ?: outcome)
-        // A missing phone response must not pin a different visit to this machine face.
+        if (!reconciled.shouldRetain(nowMillis)) return null
+        if (reconciled.outcome == null && delta.stamp !in snapshot.cardioAckedStamps) return reconciled
+        if (snapshot.planId != delta.planId) return null
+        if (seen && snapshot.suggestedDayId != delta.dayId) return null
         if (reconciled.outcome == null && snapshot.day.dayId != delta.dayId) return null
         return reconciled
     }
+
+    fun visibleAgainst(snapshot: WatchSnapshot, nowMillis: Long = System.currentTimeMillis()): ConsoleReceipt? =
+        reconcile(snapshot, nowMillis)?.takeIf {
+            snapshot.planId == delta.planId && (it.outcome != null || snapshot.day.dayId == delta.dayId)
+        }
     companion object {
         fun decode(text: String): ConsoleReceipt = decodeConsoleState(text) {
             require(readInt() == 1)

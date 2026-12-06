@@ -109,13 +109,19 @@ abstract class ConsoleUiContract {
         }
     }
     private fun assertRowTextInsideCircle(tag: String) {
-        val row = compose.onNodeWithTag(tag).fetchSemanticsNode()
+        val row = compose.onNodeWithTag(tag).assertIsDisplayed().fetchSemanticsNode()
         // boundsInRoot includes ancestor graphics-layer transforms. Inspect only rows
         // explicitly scrolled into the reading area, rather than a partially visible
         // edge row returned by performScrollToNode's minimal visibility scrolling.
-        val nodes = compose.onAllNodes(hasAnyAncestor(hasTestTag(tag)) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Text), useUnmergedTree = true).fetchSemanticsNodes()
-        assertTrue("$tag must contain measured row text", nodes.isNotEmpty())
+        val nodes = compose.onAllNodes(hasAnyAncestor(hasTestTag(tag)) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Text), useUnmergedTree = true)
+            .fetchSemanticsNodes().filter { node ->
+                // Lazy rows can retain unplaced semantics. An empty value (Add number)
+                // draws no text, but every placed, nonblank label/value must have bounds.
+                node.layoutInfo.isPlaced && node.config[SemanticsProperties.Text].any { it.text.isNotBlank() }
+            }
+        assertTrue("$tag must contain placed row text", nodes.isNotEmpty())
         nodes.forEach { node ->
+            assertFalse("$tag text ${node.config[SemanticsProperties.Text]} has empty bounds", node.boundsInRoot.isEmpty)
             circleContains(node.boundsInRoot)
             assertUnclippedText(compose.onNode(SemanticsMatcher("text node ${node.id}") { it.id == node.id }, useUnmergedTree = true))
         }
@@ -314,13 +320,26 @@ abstract class ConsoleUiContract {
         var result: ConsoleDraft? = null
         render { ConsoleEditor(consoleDraft(), DISTANCE, rememberDialCopy()) { result = it } }
         compose.onNodeWithContentDescription("Distance 1").performSemanticsAction(SemanticsActions.ScrollToIndex) { it(1) }
+        settle()
         compose.onNodeWithContentDescription("Distance 2").performSemanticsAction(SemanticsActions.ScrollToIndex) { it(0) }
+        // Picker scroll actions launch a coroutine; prove 0.00 is selected before
+        // checking Done, rather than inspecting the previous reading's enabled state.
+        settle()
+        compose.onNodeWithTag("console-selected-numeral-0", useUnmergedTree = true).assertTextEquals("0")
+        compose.onNodeWithTag("console-selected-numeral-1", useUnmergedTree = true).assertTextEquals("00")
+        bottomOfList("console-editor", 1)
         compose.onNodeWithTag("console-done").assertIsNotEnabled()
+        compose.onNodeWithTag("console-done").performClick()
+        assertNull("Disabled Done must not commit zero distance", result)
         compose.onNodeWithContentDescription("Distance 2").performSemanticsAction(SemanticsActions.ScrollToIndex) { it(50) }
+        settle()
         compose.onNodeWithContentDescription("Distance 1").performSemanticsAction(SemanticsActions.ScrollToIndex) { it(2) }
         settle()
+        compose.onNodeWithTag("console-selected-numeral-0", useUnmergedTree = true).assertTextEquals("1")
+        compose.onNodeWithTag("console-selected-numeral-1", useUnmergedTree = true).assertTextEquals("50")
         assertPickerNumerals()
         bottomOfList("console-editor", 1)
+        compose.onNodeWithTag("console-done").assertIsEnabled()
         compose.onNodeWithTag("console-done").performClick()
         assertEquals(consoleDraft().unit.toMetres(1.50), result?.distance)
     }

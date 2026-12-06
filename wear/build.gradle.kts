@@ -70,7 +70,6 @@ android {
         val storeShotsDir = layout.buildDirectory.dir("outputs/store").get().asFile
         unitTests.all {
             it.useJUnitPlatform()
-            it.systemProperty("consoleShots.dir", layout.buildDirectory.dir("outputs/console").get().asFile.absolutePath)
             it.systemProperty("storeShots.dir", storeShotsDir.absolutePath)
             it.systemProperty("roborazzi.test.record", recordStoreShots.toString())
             if (recordStoreShots) {

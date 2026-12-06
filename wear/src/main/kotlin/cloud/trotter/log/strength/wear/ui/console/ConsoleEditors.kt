@@ -16,6 +16,7 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
@@ -169,6 +170,10 @@ internal fun RoundsStepper(draft: ConsoleDraft, copy: DialCopy, onDone: (Console
     val fewerRounds = stringResource(R.string.console_fewer_rounds)
     val moreRounds = stringResource(R.string.console_more_rounds)
     val view = LocalView.current
+    // The center slot of the compact stepper must also fit the scaled line height.
+    val valueStyle = MaterialTheme.typography.numeralMedium.let { style ->
+        if (LocalConfiguration.current.screenWidthDp <= 192) style.copy(fontSize = 20.sp, lineHeight = 20.sp) else style
+    }
     ConsoleEditorFrame(copy.rounds, copy, onDone = { onDone(draft.copy(rounds = value)) }) {
         val crown = rememberCrownModifier(true) { detents ->
             val next = (value + detents).coerceIn(0, count)
@@ -182,7 +187,7 @@ internal fun RoundsStepper(draft: ConsoleDraft, copy: DialCopy, onDone: (Console
             }.height(LocalConfiguration.current.screenHeightDp.dp * 0.64f).testTag("console-rounds-stepper"),
             decreaseIcon = { Text("−", modifier = Modifier.semantics { contentDescription = fewerRounds }) },
             increaseIcon = { Text("+", modifier = Modifier.semantics { contentDescription = moreRounds }) }) {
-            Text(copy.ofRounds(value, count), style = MaterialTheme.typography.numeralMedium,
+            Text(copy.ofRounds(value, count), style = valueStyle,
                 maxLines = 1, modifier = Modifier.testTag("console-rounds-value"))
         } }
     }

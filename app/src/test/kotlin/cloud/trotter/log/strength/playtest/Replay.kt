@@ -160,20 +160,23 @@ internal class Replay(
             selectors.clear()
             imeLog = null
             settledFrames = 0
-            val deadline = StepDeadline(step.timeoutMs, index)
-            deadline.withWatchdog(onTimeout = { error ->
+            val onTimeout: (PlaytestError) -> Unit = { error ->
                 try {
-                    artifacts.failure(error, index, step.json, replace = true)
+                    // Preserve a failure already recorded before a recovery capture hung.
+                    artifacts.failure(error, index, step.json)
                 } finally {
                     artifacts.writeSummary(time)
                 }
-            }) {
+            }
+            // A skipped capture can be followed by a failed capture if crash checking fails.
+            val deadline = StepDeadline(step.timeoutMs + CAPTURE_TIMEOUT_MS + 2 * FAILURE_CAPTURE_TIMEOUT_MS, index)
+            deadline.withWatchdog(onTimeout) {
                 runCapturedStep(index, step, artifacts, captures, checkCrashes = { crashes.step {} }, log = { ok, skipped ->
                     log(index, step, started, ok, skipped)
                 }) {
                     crashes.step(compose) {
                         if (step.action != "note" || script.compactCapture) {
-                            deadline.run(compose) {
+                            runStepWithCapture(compose, index, step.timeoutMs, onTimeout, action = { deadline ->
                                 if (step.action != "note") {
                                     step.assertExpectedError {
                                         perform(step, deadline)
@@ -184,8 +187,7 @@ internal class Replay(
                                         }
                                     }
                                 }
-                                captures.step(index, step, deadline)
-                            }
+                            }, capture = { deadline -> captures.step(index, step, deadline) })
                         }
                     }
                 }
@@ -468,6 +470,28 @@ internal fun SemanticsNode.visibleForTouch(): Boolean {
 internal fun settleReplayStep(step: Step, interaction: () -> Unit, other: () -> Unit) {
     if (step.action in INTERACTION_ACTIONS || step.action == "checkpoint") interaction() else other()
 }
+
+internal fun runStepWithCapture(
+    compose: ComposeTestRule,
+    index: Int,
+    timeoutMs: Long,
+    onTimeout: (PlaytestError) -> Unit = {},
+    nanoTime: () -> Long = System::nanoTime,
+    action: (StepDeadline) -> Unit,
+    capture: (StepDeadline) -> Unit,
+) {
+    val deadline = StepDeadline(timeoutMs, index, nanoTime = nanoTime)
+    deadline.withWatchdog(onTimeout) {
+        deadline.run(compose) { action(deadline) }
+    }
+    // Captures don't spend the script's action budget.
+    val captureDeadline = StepDeadline(CAPTURE_TIMEOUT_MS, operation = "Step $index capture", nanoTime = nanoTime)
+    captureDeadline.withWatchdog(onTimeout) {
+        captureDeadline.run(compose) { capture(captureDeadline) }
+    }
+}
+
+private const val CAPTURE_TIMEOUT_MS = 10_000L
 
 private val SELECTION_FAILURES = setOf(
     "not-found", "ambiguous", "disabled", "not-clickable", "not-editable", "not-scrollable", "not-visible",

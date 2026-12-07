@@ -35,7 +35,8 @@ internal class StepDeadline(
     )
 
     fun <T> withWatchdog(onTimeout: (PlaytestError) -> Unit, block: () -> T): T {
-        val lock = Any()
+        // Nested watchdogs share the callback: hold its lock through reporting and halt.
+        val lock = onTimeout
         var finished = false
         val watchdog = Executors.newSingleThreadScheduledExecutor { task ->
             Thread(task, "playtest-watchdog").apply { isDaemon = true }

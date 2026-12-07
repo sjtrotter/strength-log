@@ -162,28 +162,33 @@ internal class Replay(
             settledFrames = 0
             val onTimeout: (PlaytestError) -> Unit = { error ->
                 try {
-                    artifacts.failure(error, index, step.json, replace = true)
+                    // Preserve a failure already recorded before a recovery capture hung.
+                    artifacts.failure(error, index, step.json)
                 } finally {
                     artifacts.writeSummary(time)
                 }
             }
-            runCapturedStep(index, step, artifacts, captures, checkCrashes = { crashes.step {} }, log = { ok, skipped ->
-                log(index, step, started, ok, skipped)
-            }) {
-                crashes.step(compose) {
-                    if (step.action != "note" || script.compactCapture) {
-                        runStepWithCapture(compose, index, step, onTimeout, action = { deadline ->
-                            if (step.action != "note") {
-                                step.assertExpectedError {
-                                    perform(step, deadline)
-                                    settleReplayStep(step, interaction = { settleInteraction(deadline) }, other = { settle(deadline) })
-                                    if (step.action == "advance") {
-                                        deadline.call { shadowOf(Looper.getMainLooper()).idle() }
-                                        settle(deadline)
+            // A skipped capture can be followed by a failed capture if crash checking fails.
+            val deadline = StepDeadline(step.timeoutMs + CAPTURE_TIMEOUT_MS + 2 * FAILURE_CAPTURE_TIMEOUT_MS, index)
+            deadline.withWatchdog(onTimeout) {
+                runCapturedStep(index, step, artifacts, captures, checkCrashes = { crashes.step {} }, log = { ok, skipped ->
+                    log(index, step, started, ok, skipped)
+                }) {
+                    crashes.step(compose) {
+                        if (step.action != "note" || script.compactCapture) {
+                            runStepWithCapture(compose, index, step.timeoutMs, onTimeout, action = { deadline ->
+                                if (step.action != "note") {
+                                    step.assertExpectedError {
+                                        perform(step, deadline)
+                                        settleReplayStep(step, interaction = { settleInteraction(deadline) }, other = { settle(deadline) })
+                                        if (step.action == "advance") {
+                                            deadline.call { shadowOf(Looper.getMainLooper()).idle() }
+                                            settle(deadline)
+                                        }
                                     }
                                 }
-                            }
-                        }, capture = { deadline -> captures.step(index, step, deadline) })
+                            }, capture = { deadline -> captures.step(index, step, deadline) })
+                        }
                     }
                 }
             }
@@ -469,13 +474,13 @@ internal fun settleReplayStep(step: Step, interaction: () -> Unit, other: () -> 
 internal fun runStepWithCapture(
     compose: ComposeTestRule,
     index: Int,
-    step: Step,
+    timeoutMs: Long,
     onTimeout: (PlaytestError) -> Unit = {},
     nanoTime: () -> Long = System::nanoTime,
     action: (StepDeadline) -> Unit,
     capture: (StepDeadline) -> Unit,
 ) {
-    val deadline = StepDeadline(step.timeoutMs, index, nanoTime = nanoTime)
+    val deadline = StepDeadline(timeoutMs, index, nanoTime = nanoTime)
     deadline.withWatchdog(onTimeout) {
         deadline.run(compose) { action(deadline) }
     }

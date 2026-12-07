@@ -90,7 +90,7 @@ class InteractionSettleTest {
         compose.runOnUiThread { changed.value = true }
         var waited = false
         var frames = 0
-        runStepWithCapture(compose, 0, script.steps.single(), action = { deadline ->
+        runStepWithCapture(compose, 0, script.steps.single().timeoutMs, action = { deadline ->
             settleReplayStep(script.steps.single(), interaction = {
                 compose.settleSemantics(deadline, awaitPendingWork = { waited = true }) { frames++ }
             }, other = { error("Checkpoint must check pending recomposer and window work") })

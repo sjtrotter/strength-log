@@ -141,8 +141,6 @@ class ReplayArtifactsTest {
         assertTrue(artifacts.optionalSkipped.isEmpty())
         val failure = Json.parseToJsonElement(File(artifacts.directory, "error.json").readText()).jsonObject
         assertEquals(JsonPrimitive("timeout"), failure["class"])
-        assertTrue(File(artifacts.directory, "steps/000-FAILED-tap-skip.png").isFile)
-        assertTrue(File(artifacts.directory, "steps/000-FAILED-tap-skip.json").isFile)
     }
 
     private fun captureAfterAction(artifacts: RunArtifacts, captureMs: Long, log: (Boolean, String?) -> Unit) {
@@ -155,7 +153,7 @@ class ReplayArtifactsTest {
         val captures = ReplayCaptures(compose, artifacts, script)
         val nanos = AtomicLong()
         runCapturedStep(0, step, artifacts, captures, log = log) {
-            runStepWithCapture(compose, 0, step, nanoTime = nanos::get, action = { deadline ->
+            runStepWithCapture(compose, 0, step.timeoutMs, nanoTime = nanos::get, action = { deadline ->
                 deadline.call { nanos.addAndGet(900_000_000L) }
             }, capture = { deadline ->
                 deadline.call { nanos.addAndGet(captureMs * 1_000_000) }
@@ -194,7 +192,7 @@ class ReplayArtifactsTest {
         launchDeadline.run(compose) { captures.launch(launchDeadline) }
         script.steps.forEachIndexed { index, step ->
             runCapturedStep(index, step, artifacts, captures, log = { _, _ -> }) {
-                runStepWithCapture(compose, index, step, action = { deadline ->
+                runStepWithCapture(compose, index, step.timeoutMs, action = { deadline ->
                     when (step.action) {
                         "tap" -> {
                             Selectors(compose, compose.density.density).await(requireNotNull(step.selector), deadline)

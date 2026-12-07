@@ -65,6 +65,10 @@ android {
         compose = true
     }
 
+    lint {
+        ignoreTestSources = true
+    }
+
     testOptions {
         val recordStoreShots = providers.gradleProperty("storeShots").orNull == "true"
         val storeShotsDir = layout.buildDirectory.dir("outputs/store").get().asFile
@@ -77,6 +81,8 @@ android {
                 it.outputs.dir(storeShotsDir)
                 it.outputs.upToDateWhen { false }
                 it.outputs.cacheIf { false }
+            } else {
+                it.exclude("cloud/trotter/log/strength/wear/store/**")
             }
         }
         unitTests.isIncludeAndroidResources = true // Robolectric Compose semantics tests

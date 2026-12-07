@@ -38,7 +38,8 @@ class PlanGoalJsonTest {
     }
 
     @Test fun `both goal types round trip with dates and attempts`() {
-        val goals = listOf(PlanGoal.Timed(CardioActivity.ROAD_RUN, 3219, 960, 21000),
+        val goals = listOf(PlanGoal.Timed(CardioActivity.ROAD_RUN, 5000, 1500), PlanGoal.Shuttle("PACER", 52),
+            PlanGoal.Timed(CardioActivity.ROAD_RUN, 3219, 960, 21000),
             PlanGoal.Shuttle("PACER", 52, listOf(ShuttleAttempt(1234, 42)), 21001))
         for (goal in goals) {
             val encoded = PlanGoalJson.encode(goal)

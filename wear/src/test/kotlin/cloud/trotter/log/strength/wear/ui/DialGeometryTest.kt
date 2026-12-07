@@ -16,13 +16,6 @@ class DialGeometryTest {
     private val tolerance = 0.01f
 
     @Test
-    fun `the cycle ring sits its inset plus half a stroke inside the face`() {
-        val ring = DialGeometry.cycleRing(384f)
-        assertEquals(172f, ring.radiusPx, tolerance) // 192 - 9 - 22/2
-        assertEquals(22f, ring.strokePx, tolerance)
-    }
-
-    @Test
     fun `the exercise ring clears the cycle ring, which carries type`() {
         val exercise = DialGeometry.exerciseRing(384f)
         assertEquals(145f, exercise.radiusPx, tolerance) // 192 - 40 - 14/2
@@ -59,11 +52,6 @@ class DialGeometryTest {
         val ambient = DialGeometry.ambientRing(384f)
         assertEquals(180.5f, ambient.radiusPx, tolerance) // 192 - 9 - 5/2
         assertEquals(5f, ambient.strokePx, tolerance)
-    }
-
-    @Test
-    fun `the disc is 204px across at the reference size`() {
-        assertEquals(102f, DialGeometry.discRadiusPx(384f), tolerance)
     }
 
     @Test

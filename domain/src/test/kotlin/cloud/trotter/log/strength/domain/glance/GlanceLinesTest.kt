@@ -10,10 +10,19 @@ import kotlin.test.assertEquals
 class GlanceLinesTest {
 
     @Test
-    fun `sample day uses sentence case on every glance`() {
-        assertEquals("4 lifts, 18 sets", GlanceLines.statLine(4, 0, 18))
-        assertEquals("2 of 18 sets", GlanceLines.statLine(4, 2, 18))
-        assertEquals("Done, 18 sets", GlanceLines.statLine(4, 18, 18))
+    fun `plural work summaries cover untouched partial and completed work`() {
+        val cases = listOf(
+            Triple(4, 0, 18) to "4 lifts, 18 sets",
+            Triple(4, 2, 18) to "2 of 18 sets",
+            Triple(4, 18, 18) to "Done, 18 sets",
+            Triple(3, 0, 21) to "3 lifts, 21 sets",
+            Triple(3, 12, 21) to "12 of 21 sets",
+            Triple(3, 21, 21) to "Done, 21 sets",
+        )
+        for ((counts, expected) in cases) {
+            val (lifts, done, total) = counts
+            assertEquals(expected, GlanceLines.statLine(lifts, done, total), counts.toString())
+        }
     }
 
     @Test
@@ -36,21 +45,6 @@ class GlanceLinesTest {
         // "day " isn't blank, so it survives the blank filter and keeps the
         // DAY prefix.
         assertEquals("Day , Lower", GlanceLines.dayLine("", "Lower"))
-    }
-
-    @Test
-    fun `untouched work shows lift and set counts`() {
-        assertEquals("3 lifts, 21 sets", GlanceLines.statLine(3, 0, 21))
-    }
-
-    @Test
-    fun `work in progress shows completed over total sets`() {
-        assertEquals("12 of 21 sets", GlanceLines.statLine(3, 12, 21))
-    }
-
-    @Test
-    fun `completed work shows done and the set count`() {
-        assertEquals("Done, 21 sets", GlanceLines.statLine(3, 21, 21))
     }
 
     @Test

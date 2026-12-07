@@ -61,79 +61,36 @@ class SessionChipTest {
     )
 
     @Test
-    fun `inactive when the snapshot is null (still loading, reconcile-on-launch)`() {
-        assertFalse(isSessionActive(null))
+    fun `snapshot activity follows completion and remaining work`() {
+        val cases = listOf(
+            Triple("loading", null, false),
+            Triple("empty day", snapshot(emptyList()), false),
+            Triple("not started", snapshot(listOf(exercise(1, listOf(false, false)))), false),
+            Triple("partly done", snapshot(listOf(exercise(1, listOf(true, false)))), true),
+            Triple("second exercise not started", snapshot(listOf(exercise(1, listOf(true, true)), exercise(2, listOf(false)))), true),
+            Triple("day complete", snapshot(listOf(exercise(1, listOf(true, true)), exercise(2, listOf(true)))), false),
+            Triple("no rounds", snapshot(listOf(exercise(1, emptyList()))), false),
+        )
+        for ((name, source, expected) in cases) {
+            assertEquals(expected, isSessionActive(source), name)
+        }
     }
 
     @Test
-    fun `inactive when the day has no exercises`() {
-        assertFalse(isSessionActive(snapshot(emptyList())))
-    }
-
-    @Test
-    fun `inactive when nothing is done yet — the workout has not started`() {
-        assertFalse(isSessionActive(snapshot(listOf(exercise(1, listOf(false, false))))))
-    }
-
-    @Test
-    fun `active once the first round is ticked and work remains`() {
-        assertTrue(isSessionActive(snapshot(listOf(exercise(1, listOf(true, false))))))
-    }
-
-    @Test
-    fun `active when one exercise is fully done but another still has undone rounds`() {
-        val snap = snapshot(listOf(exercise(1, listOf(true, true)), exercise(2, listOf(false))))
-        assertTrue(isSessionActive(snap))
-    }
-
-    @Test
-    fun `inactive when every round of every exercise is done — day complete, clear the chip`() {
-        val snap = snapshot(listOf(exercise(1, listOf(true, true)), exercise(2, listOf(true))))
-        assertFalse(isSessionActive(snap))
-    }
-
-    @Test
-    fun `inactive when exercises exist but carry no rounds`() {
-        assertFalse(isSessionActive(snapshot(listOf(exercise(1, emptyList())))))
-    }
-
-    @Test
-    fun `underway locally before the first round is ticked`() {
-        val snap = snapshot(listOf(exercise(1, listOf(false, false))))
-        assertTrue(isSessionUnderway(snap, localSessionStarted = true))
-    }
-
-    @Test
-    fun `not underway when the local session has not started`() {
-        val snap = snapshot(listOf(exercise(1, listOf(false, false))))
-        assertFalse(isSessionUnderway(snap, localSessionStarted = false))
-    }
-
-    @Test
-    fun `finished day is never underway even when started locally`() {
-        val snap = snapshot(listOf(exercise(1, listOf(true, true))))
-        assertFalse(isSessionUnderway(snap, localSessionStarted = true))
-    }
-
-    @Test
-    fun `empty day is never underway even when started locally`() {
-        assertFalse(isSessionUnderway(snapshot(emptyList()), localSessionStarted = true))
-    }
-
-    @Test
-    fun `snapshot-active day is underway without any local start`() {
-        val snap = snapshot(listOf(exercise(1, listOf(true, false))))
-        assertTrue(isSessionUnderway(snap, localSessionStarted = false))
-    }
-
-    @Test
-    fun `no snapshot is never underway even when started locally`() {
-        assertFalse(isSessionUnderway(null, localSessionStarted = true))
-    }
-
-    @Test
-    fun `exercises with zero rounds are never underway even when started locally`() {
-        assertFalse(isSessionUnderway(snapshot(listOf(exercise(1, emptyList()))), localSessionStarted = true))
+    fun `underway combines the local start with snapshot clearing rules`() {
+        val cases = listOf(
+            Triple(snapshot(listOf(exercise(1, listOf(false, false)))), true, true),
+            Triple(snapshot(listOf(exercise(1, listOf(false, false)))), false, false),
+            Triple(snapshot(listOf(exercise(1, listOf(true, true)))), true, false),
+            Triple(snapshot(emptyList()), true, false),
+            Triple(snapshot(listOf(exercise(1, listOf(true, false)))), false, true),
+            Triple(null, true, false),
+            Triple(snapshot(listOf(exercise(1, emptyList()))), true, false),
+        )
+        for ((source, localStarted, expected) in cases) {
+            assertEquals(expected, isSessionUnderway(source, localSessionStarted = localStarted),
+                "snapshot=$source localStarted=$localStarted")
+        }
     }
 
     @Test

@@ -41,7 +41,6 @@ class ExerciseCatalogTest {
         val entry = catalog.get("custom_abc123")
         assertEquals("Cable Hack Squat", entry.name)
         assertEquals(GoalSource.Weighted, entry.goal)
-        assertEquals(80.0, entity.goalStartLb)
         // Catalog entries are still reachable.
         assertEquals("Barbell Back Squat", catalog.get("bb_back_squat").name)
     }

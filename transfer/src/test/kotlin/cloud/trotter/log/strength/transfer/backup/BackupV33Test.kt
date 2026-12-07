@@ -67,15 +67,25 @@ class BackupV33Test {
         assertTrue(error.message.orEmpty().contains("does not match its sides"))
     }
 
-    @Test fun `older documents with sides are inconsistent`() {
+    @Test fun `older documents reject sides in every stored location`() {
         for (version in listOf(27, 30, 32)) {
             val plain = document(version, split = false)
             codec.decode(codec.encode(plain))
             codec.decode(codec.encode(withLive(plain, SetJson.encodeSets(listOf(row.copy(sides = null))))))
-            for (source in listOf(document(version), withLive(plain, payload))) {
-                val error = assertFailsWith<BackupError.Inconsistent> { codec.decode(codec.encode(source)) }
-                assertTrue(error.message.orEmpty().contains("require schema v33"))
+        }
+        val plain = document(split = false)
+        val planned = SessionPlanJson.encode(listOf(PlannedTrackDto(0, "side_plank", "main", sets = listOf(SetDto.of(row)))))
+        val cases = listOf(
+            Triple("session sides", listOf(27, 30, 32), document()),
+            Triple("live setsJson sides", listOf(27, 30, 32), withLive(plain, payload)),
+            Triple("session plannedJson sides", listOf(1, 12, 26, 32),
+                plain.copy(sessions = plain.sessions.map { it.copy(plannedJson = planned) })),
+        )
+        for ((location, versions, source) in cases) for (version in versions) {
+            val error = assertFailsWith<BackupError.Inconsistent>("v$version $location") {
+                codec.decode(codec.encode(source.copy(schemaVersion = version)))
             }
+            assertTrue(error.message.orEmpty().contains("require schema v33"), "v$version $location: ${error.message}")
         }
     }
 
@@ -104,15 +114,6 @@ class BackupV33Test {
         }
     }
 
-    @Test fun `legacy shaping cannot hide sides in future payloads`() {
-        val planned = SessionPlanJson.encode(listOf(PlannedTrackDto(0, "side_plank", "main", sets = listOf(SetDto.of(row)))))
-        for (version in listOf(1, 12, 26, 32)) {
-            val plain = document(version, split = false)
-            val source = plain.copy(sessions = plain.sessions.map { it.copy(plannedJson = planned) })
-            val error = assertFailsWith<BackupError.Inconsistent> { codec.decode(codec.encode(source)) }
-            assertTrue(error.message.orEmpty().contains("require schema v33"))
-        }
-    }
     @Test fun `a schema version 33 document still decodes with sides after version 34`() {
         val source = withLive(document(version = 33), payload)
         val decoded = codec.decode(codec.encode(source))

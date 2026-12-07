@@ -4,6 +4,8 @@ import cloud.trotter.log.strength.data.serialization.CardioDto
 import cloud.trotter.log.strength.data.serialization.SetJson
 import cloud.trotter.log.strength.domain.model.CardioSuggestion
 import cloud.trotter.log.strength.domain.model.LoggedSet
+import cloud.trotter.log.strength.domain.model.Sides
+import cloud.trotter.log.strength.domain.model.SideResult
 import cloud.trotter.log.strength.domain.model.SetKind
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -20,6 +22,8 @@ class SetSerializationTest {
             """[{"weightLb":100.0,"reps":5,"kind":"WORK","done":false}]""",
             SetJson.encodeSets(listOf(LoggedSet(100.0, 5, SetKind.WORK))),
         )
+        val legacy = """[{"weightLb":100.0,"reps":5,"kind":"WORK","done":false}]"""
+        assertNull(SetJson.decodeSets(legacy).single().rir)
     }
 
     /** [F] */
@@ -30,45 +34,45 @@ class SetSerializationTest {
     }
 
     @Test
-    fun `a seeded main-lift sequence round-trips exactly`() {
-        // The pinned squat sequence (spec §11.2 case 16): ramps, top, back-off, mixed reps.
-        val sets = listOf(
-            LoggedSet(130.0, 5, SetKind.RAMP),
-            LoggedSet(165.0, 5, SetKind.RAMP),
-            LoggedSet(190.0, 5, SetKind.RAMP),
-            LoggedSet(210.0, 3, SetKind.RAMP),
-            LoggedSet(235.0, 5, SetKind.TOP, done = true),
-            LoggedSet(175.0, 8, SetKind.BACKOFF),
+    fun `set rows preserve every mapped field and legacy shape`() {
+        val cases = listOf(
+            "a seeded main-lift sequence round-trips exactly" to listOf(
+                LoggedSet(130.0, 5, SetKind.RAMP),
+                LoggedSet(165.0, 5, SetKind.RAMP),
+                LoggedSet(190.0, 5, SetKind.RAMP),
+                LoggedSet(210.0, 3, SetKind.RAMP),
+                LoggedSet(235.0, 5, SetKind.TOP, done = true),
+                LoggedSet(175.0, 8, SetKind.BACKOFF),
+            ),
+            "every SetKind and both done states survive" to SetKind.entries.mapIndexed { i, kind ->
+                LoggedSet(weightLb = 12.5 * (i + 1), reps = i + 1, kind = kind, done = i % 2 == 0)
+            },
+            "fractional and zero weights survive" to listOf(
+                LoggedSet(0.0, 12, SetKind.WORK),      // bodyweight
+                LoggedSet(12.5, 15, SetKind.WORK),     // light isolation half-step
+                LoggedSet(2.5, 20, SetKind.EXTRA, done = true),
+            ),
+            "timed and reps sets round-trip with their seconds" to listOf(
+                LoggedSet(0.0, 0, SetKind.WORK, done = true, seconds = 45), // plank hold
+                LoggedSet(25.0, 0, SetKind.WORK, seconds = 60),             // weighted plank
+                LoggedSet(0.0, 12, SetKind.WORK),                          // bodyweight reps, seconds 0
+            ),
+            "per-set timing round-trips through the live log column" to listOf(
+                LoggedSet(235.0, 5, SetKind.TOP, done = true, startedAtMillis = 1_700_000_000_000L, completedAtMillis = 1_700_000_045_000L),
+                LoggedSet(175.0, 8, SetKind.BACKOFF), // phone-ticked: no observed timing
+            ),
+            "empty list" to emptyList(),
+            "every mapped field" to listOf(LoggedSet(
+                100.0, 5, SetKind.WORK, done = true, seconds = 45,
+                startedAtMillis = 1_700_000_000_000L, completedAtMillis = 1_700_000_045_000L,
+                plannedIndex = 2, watchEditedAt = 123, rir = 1,
+                sides = Sides(SideResult(100.0, 5, 45), SideResult(105.0, 6, 50)),
+            )),
+            "reported rir" to listOf(LoggedSet(100.0, 5, SetKind.WORK, rir = 1)),
         )
-        assertEquals(sets, SetJson.decodeSets(SetJson.encodeSets(sets)))
-    }
-
-    @Test
-    fun `every SetKind and both done states survive`() {
-        val sets = SetKind.entries.mapIndexed { i, kind ->
-            LoggedSet(weightLb = 12.5 * (i + 1), reps = i + 1, kind = kind, done = i % 2 == 0)
+        for ((name, sets) in cases) {
+            assertEquals(sets, SetJson.decodeSets(SetJson.encodeSets(sets)), name)
         }
-        assertEquals(sets, SetJson.decodeSets(SetJson.encodeSets(sets)))
-    }
-
-    @Test
-    fun `fractional and zero weights survive`() {
-        val sets = listOf(
-            LoggedSet(0.0, 12, SetKind.WORK),      // bodyweight
-            LoggedSet(12.5, 15, SetKind.WORK),     // light isolation half-step
-            LoggedSet(2.5, 20, SetKind.EXTRA, done = true),
-        )
-        assertEquals(sets, SetJson.decodeSets(SetJson.encodeSets(sets)))
-    }
-
-    @Test
-    fun `timed and reps sets round-trip with their seconds`() {
-        val sets = listOf(
-            LoggedSet(0.0, 0, SetKind.WORK, done = true, seconds = 45), // plank hold
-            LoggedSet(25.0, 0, SetKind.WORK, seconds = 60),             // weighted plank
-            LoggedSet(0.0, 12, SetKind.WORK),                          // bodyweight reps, seconds 0
-        )
-        assertEquals(sets, SetJson.decodeSets(SetJson.encodeSets(sets)))
     }
 
     @Test
@@ -87,15 +91,6 @@ class SetSerializationTest {
     }
 
     @Test
-    fun `per-set timing round-trips through the live log column`() {
-        val sets = listOf(
-            LoggedSet(235.0, 5, SetKind.TOP, done = true, startedAtMillis = 1_700_000_000_000L, completedAtMillis = 1_700_000_045_000L),
-            LoggedSet(175.0, 8, SetKind.BACKOFF), // phone-ticked: no observed timing
-        )
-        assertEquals(sets, SetJson.decodeSets(SetJson.encodeSets(sets)))
-    }
-
-    @Test
     fun `a row with no timing keys decodes as not observed, never as zero`() {
         val legacy = """[{"weightLb":225.0,"reps":5,"kind":"TOP","done":true}]"""
         val decoded = SetJson.decodeSets(legacy).single()
@@ -108,11 +103,6 @@ class SetSerializationTest {
         val json = SetJson.encodeSets(listOf(LoggedSet(225.0, 5, SetKind.TOP, done = true)))
         assertTrue("startedAtMillis" !in json)
         assertTrue("completedAtMillis" !in json)
-    }
-
-    @Test
-    fun `empty list round-trips to empty`() {
-        assertTrue(SetJson.decodeSets(SetJson.encodeSets(emptyList())).isEmpty())
     }
 
     @Test

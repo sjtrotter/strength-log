@@ -10,12 +10,7 @@ import cloud.trotter.log.strength.domain.progression.SlotRole
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
 class PlanConversionRuleTest {
     private val slot = ProgramExerciseEntity(1, 1, "A", 0, "custom_gone", "STRAIGHT", 3, null, "")
 

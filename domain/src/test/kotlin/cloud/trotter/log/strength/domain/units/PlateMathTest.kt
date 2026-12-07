@@ -13,38 +13,19 @@ class PlateMathTest {
     }
 
     @Test
-    fun `lb 235 loads 45 45 5 a side`() {
-        assertEquals(listOf(45.0, 45.0, 5.0), PlateMath.perSide(235.0, WeightUnit.LB))
-    }
-
-    @Test
-    fun `lb 245 loads 45 45 10 a side`() {
-        assertEquals(listOf(45.0, 45.0, 10.0), PlateMath.perSide(245.0, WeightUnit.LB))
-    }
-
-    @Test
-    fun `lb 130 loads 25 10 5 2point5 a side`() {
-        assertEquals(listOf(25.0, 10.0, 5.0, 2.5), PlateMath.perSide(130.0, WeightUnit.LB))
-    }
-
-    @Test
-    fun `lb 165 loads 45 10 5 a side`() {
-        assertEquals(listOf(45.0, 10.0, 5.0), PlateMath.perSide(165.0, WeightUnit.LB))
-    }
-
-    @Test
-    fun `lb 190 loads 45 25 2point5 a side`() {
-        assertEquals(listOf(45.0, 25.0, 2.5), PlateMath.perSide(190.0, WeightUnit.LB))
-    }
-
-    @Test
-    fun `lb 210 loads 45 25 10 2point5 a side`() {
-        assertEquals(listOf(45.0, 25.0, 10.0, 2.5), PlateMath.perSide(210.0, WeightUnit.LB))
-    }
-
-    @Test
-    fun `lb 135 loads a single 45 a side`() {
-        assertEquals(listOf(45.0), PlateMath.perSide(135.0, WeightUnit.LB))
+    fun `pound loads use the expected plates on each side`() {
+        val cases = listOf(
+            235.0 to listOf(45.0, 45.0, 5.0),
+            245.0 to listOf(45.0, 45.0, 10.0),
+            130.0 to listOf(25.0, 10.0, 5.0, 2.5),
+            165.0 to listOf(45.0, 10.0, 5.0),
+            190.0 to listOf(45.0, 25.0, 2.5),
+            210.0 to listOf(45.0, 25.0, 10.0, 2.5),
+            135.0 to listOf(45.0),
+        )
+        for ((weight, plates) in cases) {
+            assertEquals(plates, PlateMath.perSide(weight, WeightUnit.LB), "$weight lb")
+        }
     }
 
     @Test

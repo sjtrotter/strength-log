@@ -43,23 +43,39 @@ internal class Selectors(private val nodes: ComposeTestRule, private val density
         absent: Boolean = false,
         requireEnabled: Boolean = false,
         requireVisible: Boolean = false,
-        search: (() -> Unit)? = null,
+        search: (() -> Boolean)? = null,
         scope: SemanticsMatcher? = null,
     ): Target? {
-        var lastFailure: PlaytestError? = null
+        var lastFailure: PlaytestError? = PlaytestError(
+            if (absent) "ambiguous" else "not-found",
+            "No resolved selection for ${selector.json}",
+        )
+        return deadline.selecting({ lastFailure }) {
+            awaitSelection(selector, deadline, typing, absent, requireEnabled, requireVisible, search, scope) {
+                lastFailure = it
+            }
+        }
+    }
+
+    private fun awaitSelection(
+        selector: Selector,
+        deadline: StepDeadline,
+        typing: Boolean,
+        absent: Boolean,
+        requireEnabled: Boolean,
+        requireVisible: Boolean,
+        search: (() -> Boolean)?,
+        scope: SemanticsMatcher?,
+        failed: (PlaytestError?) -> Unit,
+    ): Target? {
         var hiddenFrames = 0
         while (true) {
-            if (deadline.expired) throw lastFailure ?: deadline.timeout()
+            deadline.checkTime()
             val collectionMatcher = matcher(selector, typing, deadline).let { if (scope == null) it else it and scope }
             val collection = nodes.onAllNodes(collectionMatcher, useUnmergedTree = typing)
-            val all = try {
-                deadline.call {
-                    nodes.onAllNodes(SemanticsMatcher("all nodes") { true }, useUnmergedTree = typing)
-                        .fetchSemanticsNodes(atLeastOneRootRequired = false)
-                }
-            } catch (error: PlaytestError) {
-                if (error.kind == "timeout" && error.cause == null && lastFailure != null) throw lastFailure
-                throw error
+            val all = deadline.call {
+                nodes.onAllNodes(SemanticsMatcher("all nodes") { true }, useUnmergedTree = typing)
+                    .fetchSemanticsNodes(atLeastOneRootRequired = false)
             }
             val match = matcher(selector, typing).let { if (scope == null) it else it and scope }
             val matches = all.filter { match.matches(it) }
@@ -97,17 +113,13 @@ internal class Selectors(private val nodes: ComposeTestRule, private val density
                     })
                 }
             }
-            lastFailure = failure
+            failed(failure)
             if (hidden && hiddenFrames > SETTLE_FRAMES) throw failure
-            try {
-                if (!present && !absent) search?.invoke()
-                if (!deadline.pause(nodes)) throw failure
-            } catch (error: PlaytestError) {
-                // A deadline reached between attempts reports the final selector result.
-                // A timeout inside Compose/Espresso remains a timeout with its original cause.
-                if (error.kind == "timeout" && error.cause == null) throw failure
-                throw error
+            if (!present && !absent && search?.invoke() == true) {
+                failed(null)
+                continue
             }
+            if (!deadline.pause(nodes)) throw failure
         }
     }
 

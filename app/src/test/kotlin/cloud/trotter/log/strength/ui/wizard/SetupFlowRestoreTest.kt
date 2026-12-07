@@ -46,6 +46,7 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -53,13 +54,15 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -78,15 +81,14 @@ import org.robolectric.annotation.Config
  * the real [BackupService], the real repository, and back out as either "leave
  * setup" or "stay in it".
  *
- * Unlike [SetupFlowViewModelTest] this fixture runs on real dispatchers —
- * the import genuinely hops to [Dispatchers.IO], so virtual time can't drive
- * it — and every wait is a bounded [waitFor] on the state the UI reads.
+ * The SAF import still hops to [Dispatchers.IO]; Main, Room, and DataStore share a test scheduler.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class SetupFlowRestoreTest {
 
+    private val dispatcher = StandardTestDispatcher()
     private lateinit var cardioRunPrefs: CardioRunPrefs
     private lateinit var context: Context
     private lateinit var db: StrengthDatabase
@@ -113,14 +115,15 @@ class SetupFlowRestoreTest {
 
     @Before
     fun setUp() {
-        Dispatchers.setMain(Dispatchers.Unconfined)
+        Dispatchers.setMain(dispatcher)
         context = ApplicationProvider.getApplicationContext()
-        db = Room.inMemoryDatabaseBuilder(context, StrengthDatabase::class.java).build()
-        storeScope = CoroutineScope(Dispatchers.IO + Job())
+        db = Room.inMemoryDatabaseBuilder(context, StrengthDatabase::class.java).allowMainThreadQueries()
+            .setQueryCoroutineContext(dispatcher).build()
+        storeScope = CoroutineScope(dispatcher + Job())
         cardioRunPrefs = CardioRunPrefs(PreferenceDataStoreFactory.create(scope = storeScope) {
             File.createTempFile("SetupFlowRestoreTest-cardio", ".preferences_pb")
         })
-        appScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+        appScope = CoroutineScope(dispatcher + SupervisorJob())
         settingsStore = FlakyDataStore(
             PreferenceDataStoreFactory.create(scope = storeScope) {
                 File.createTempFile("wizard-restore-settings", ".preferences_pb")
@@ -153,10 +156,7 @@ class SetupFlowRestoreTest {
 
     @After
     fun tearDown() {
-        // Joined, not just cancelled: on real dispatchers a bare cancel() returns
-        // before the import coroutine has let go of Room, and before DataStore's
-        // completion handler has released the file.
-        runBlocking {
+        runTest(dispatcher) {
             vms.forEach { it.viewModelScope.coroutineContext.job.cancelAndJoin() }
             appScope.coroutineContext.job.cancelAndJoin()
             storeScope.coroutineContext.job.cancelAndJoin()
@@ -166,7 +166,10 @@ class SetupFlowRestoreTest {
     }
 
     private fun newViewModel(handle: SavedStateHandle = SavedStateHandle()): SetupFlowViewModel =
-        SetupFlowViewModel(repo.plans, handle, context, service, appScope, DeviceWeightUnitProvider { cloud.trotter.log.strength.domain.units.WeightUnit.LB }, settings = settings).also { vms += it }
+        SetupFlowViewModel(repo.plans, handle, context, service, appScope, DeviceWeightUnitProvider { cloud.trotter.log.strength.domain.units.WeightUnit.LB }, settings = settings).also { vm ->
+            vms += vm
+            vm.viewModelScope.launch { vm.uiState.collect {} }
+        }
 
     /** A minimal but valid backup: one day, one real catalog exercise, and the
      *  wizard flag the test is about. */
@@ -215,7 +218,7 @@ class SetupFlowRestoreTest {
 
     private suspend fun SetupFlowViewModel.startFromGoal() {
         repeat(SetupFlowStateBuilder.steps(uiState.first { it.initialized }.draft).size - 1) { onNext() }
-        waitFor("plan preview") { uiState.first { it.plan is PlanPreviewUi.Ready } }
+        waitFor("plan preview") { uiState.first { it.step == SetupStep.PLAN && it.plan is PlanPreviewUi.Ready } }
         onNext()
     }
 
@@ -287,7 +290,7 @@ class SetupFlowRestoreTest {
     }
 
     @Test
-    fun restoringACompletedBackupLeavesSetup() = runBlocking {
+    fun restoringACompletedBackupLeavesSetup() = runVmTest {
         val uri = pickable(BackupCodec().encode(backup(wizardComplete = true)))
         val vm = newViewModel()
         vm.awaitOffered()
@@ -302,7 +305,7 @@ class SetupFlowRestoreTest {
     }
 
     @Test
-    fun restoringV8WithTwoPlansKeepsTheirDaysAndTheSecondSelection() = runBlocking {
+    fun restoringV8WithTwoPlansKeepsTheirDaysAndTheSecondSelection() = runVmTest {
         val codec = BackupCodec()
         val legacy = backup(wizardComplete = true)
         val generatedDay = legacy.program.single()
@@ -340,7 +343,7 @@ class SetupFlowRestoreTest {
     }
 
     @Test
-    fun restoringAMidFirstRunBackupStaysInSetupWithTheRestoredUnit() = runBlocking {
+    fun restoringAMidFirstRunBackupStaysInSetupWithTheRestoredUnit() = runVmTest {
         // wizardComplete=false means the backup was taken part-way through a first
         // run: leaving for the day screen would strand it on an empty program.
         val uri = pickable(BackupCodec().encode(backup(wizardComplete = false)))
@@ -362,7 +365,7 @@ class SetupFlowRestoreTest {
     }
 
     @Test
-    fun aMidFirstRunBackupWithoutAProgramReseedsTheDraftAtGoal() = runBlocking {
+    fun aMidFirstRunBackupWithoutAProgramReseedsTheDraftAtGoal() = runVmTest {
         val document = backup(wizardComplete = false).copy(program = emptyList())
         val uri = pickable(BackupCodec().encode(document))
         val vm = newViewModel()
@@ -396,7 +399,7 @@ class SetupFlowRestoreTest {
     }
 
     @Test
-    fun anEmptyMidSetupBackupAfterAFailedCompletionCreatesOnStart() = runBlocking {
+    fun anEmptyMidSetupBackupAfterAFailedCompletionCreatesOnStart() = runVmTest {
         val document = backup(wizardComplete = false).copy(program = emptyList())
         val uri = pickable(BackupCodec().encode(document))
         val handle = SavedStateHandle()
@@ -435,14 +438,14 @@ class SetupFlowRestoreTest {
     }
 
     @Test
-    fun restoringAnInvalidBackupAfterFailedCompletionReusesTheCreatedPlanOnStart() = runBlocking {
+    fun restoringAnInvalidBackupAfterFailedCompletionReusesTheCreatedPlanOnStart() = runVmTest {
         val error = assertRejectedRestorePreservesFinishRetry(pickable("{ not a backup at all"))
 
         assertTrue(error is UiText.BackupError && error.kind == BackupErrorKind.BACKUP_MALFORMED)
     }
 
     @Test
-    fun restoringAnUnreadableBackupAfterFailedCompletionReusesTheCreatedPlanOnStart() = runBlocking {
+    fun restoringAnUnreadableBackupAfterFailedCompletionReusesTheCreatedPlanOnStart() = runVmTest {
         val uri = Uri.parse("content://test.backups/unreadable")
         shadowOf(context.contentResolver).registerInputStreamSupplier(uri) {
             object : InputStream() {
@@ -456,7 +459,7 @@ class SetupFlowRestoreTest {
     }
 
     @Test
-    fun aFileThatIsNotABackupShowsAnErrorAndLeavesTheDeviceUntouched() = runBlocking {
+    fun aFileThatIsNotABackupShowsAnErrorAndLeavesTheDeviceUntouched() = runVmTest {
         val uri = pickable("{ not a backup at all")
         val vm = newViewModel()
         vm.awaitOffered()
@@ -472,7 +475,7 @@ class SetupFlowRestoreTest {
     }
 
     @Test
-    fun startingBeforeStartupRecoveryStepsAsideForAStagedCompletedSetup() = runBlocking {
+    fun startingBeforeStartupRecoveryStepsAsideForAStagedCompletedSetup() = runVmTest {
         val staged = stagePreviousBuildWithoutProgram(wizardComplete = true)
         assertTrue(db.planDao().allPlans().isEmpty())
         val vm = newViewModel()
@@ -495,7 +498,7 @@ class SetupFlowRestoreTest {
     }
 
     @Test
-    fun startingBeforeStartupRecoveryCreatesAPlanMatchingItsRecipe() = runBlocking {
+    fun startingBeforeStartupRecoveryCreatesAPlanMatchingItsRecipe() = runVmTest {
         stagePreviousBuildWithoutProgram(wizardComplete = false)
         assertTrue(db.planDao().allPlans().isEmpty())
         val vm = newViewModel()
@@ -519,7 +522,7 @@ class SetupFlowRestoreTest {
     }
 
     @Test
-    fun aRecoveryFailureInStartShowsAnErrorAndCanBeRetried() = runBlocking {
+    fun aRecoveryFailureInStartShowsAnErrorAndCanBeRetried() = runVmTest {
         settingsStore.failOnUpdate = 1
         val failure = runCatching { service.import(BackupCodec().encode(backup(wizardComplete = true))) }.exceptionOrNull()
         assertTrue(failure is RestoreInterruption.SettingsPending)
@@ -530,7 +533,7 @@ class SetupFlowRestoreTest {
         settingsStore.failOnUpdate = 2 // the recovery's settings write
 
         vm.startFromGoal()
-        val state = waitFor("finish error") { vm.uiState.first { it.finishError != null } }
+        val state = waitFor("finish error") { vm.uiState.first { it.finishError != null && !it.finishInFlight } }
 
         assertEquals(SetupStep.PLAN, state.step)
         assertTrue(state.finishError is UiText.FileAccessFailure)
@@ -552,7 +555,7 @@ class SetupFlowRestoreTest {
     }
 
     @Test
-    fun startWaitsForAnInFlightReconcileAndThenStepsAside() = runBlocking {
+    fun startWaitsForAnInFlightReconcileAndThenStepsAside() = runVmTest {
         // The check/use race in full. Leave the device in the split state a killed
         // restore produces — data in Room, settings still the previous ones — so
         // `wizardComplete` reads false and the app opens on the wizard, then let
@@ -576,7 +579,8 @@ class SetupFlowRestoreTest {
         // Finish the wizard while it is parked. Outside the lock this reads
         // wizardComplete=false and generates over the restored program.
         vm.startFromGoal()
-        delay(200)
+        dispatcher.scheduler.runCurrent()
+        assertTrue("finish must have started while reconciliation holds the lock", vm.uiState.value.finishInFlight)
         assertFalse("finish must wait its turn, not read a flag mid-flip", vm.uiState.value.isComplete)
 
         open.complete(Unit)
@@ -592,15 +596,11 @@ class SetupFlowRestoreTest {
         assertEquals(190.0, settings.lifterProfileFlow.first().bodyweightLb!!, 0.0)
     }
 
-    /** Waits up to [TIMEOUT_MS] for [what]; on expiry fails with every thread's stack, so a CI timeout shows where it
-     *  stuck. */
-    private suspend fun <T : Any> waitFor(what: String, block: suspend () -> T): T =
-        withTimeoutOrNull(TIMEOUT_MS) { block() } ?: throw AssertionError("No $what within $TIMEOUT_MS ms\n" +
-            Thread.getAllStackTraces().entries.joinToString("\n\n") { (thread, stack) ->
-                "${thread.name} (${thread.state})\n" + stack.joinToString("\n") { "    at $it" }
-            })
+    private fun runVmTest(block: suspend TestScope.() -> Unit) = runTest(dispatcher) { block() }
 
-    private companion object {
-        const val TIMEOUT_MS = 30_000L
-    }
+    private suspend fun <T> waitFor(what: String, block: suspend () -> T): T =
+        withContext(CoroutineName(what)) {
+            dispatcher.scheduler.runCurrent()
+            block()
+        }
 }

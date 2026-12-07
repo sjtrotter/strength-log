@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
+import cloud.trotter.log.strength.RequestedWindowSizeRule
 import cloud.trotter.log.strength.ui.theme.AppTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -39,6 +40,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w360dp-h720dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ScreenListingTest {
+    @get:Rule val requestedWindowSize = RequestedWindowSizeRule { it.methodName == "dialogLayerComesBeforeTheScreen" }
     @get:Rule val compose = createComposeRule()
 
     @Test fun listsControlsInReadingOrderWithKindsAndFlags() {
@@ -76,25 +78,18 @@ class ScreenListingTest {
     }
 
     @Test fun dialogLayerComesBeforeTheScreen() {
-        val property = "robolectric.windowManager.useRequestedSize"
-        val previous = System.getProperty(property)
-        System.setProperty(property, "true")
-        try {
-            compose.setContent {
-                AppTheme {
-                    Text("Today")
-                    AlertDialog(onDismissRequest = {}, title = { Text("Finish workout?") },
-                        confirmButton = { Button(onClick = {}) { Text("Finish") } })
-                }
+        compose.setContent {
+            AppTheme {
+                Text("Today")
+                AlertDialog(onDismissRequest = {}, title = { Text("Finish workout?") },
+                    confirmButton = { Button(onClick = {}) { Text("Finish") } })
             }
-            val listing = compose.screenListing("Dialog", emptyList())
-            assertTrue(listing.indexOf("[dialog]") < listing.indexOf("[screen]"))
-            assertTrue(listing.substringBefore("[screen]").contains("button \"Finish\""))
-            assertFalse(listing.substringAfter("[screen]").contains("Finish"))
-            assertTrue(listing.substringAfter("[screen]").contains("text \"Today\""))
-        } finally {
-            if (previous == null) System.clearProperty(property) else System.setProperty(property, previous)
         }
+        val listing = compose.screenListing("Dialog", emptyList())
+        assertTrue(listing.indexOf("[dialog]") < listing.indexOf("[screen]"))
+        assertTrue(listing.substringBefore("[screen]").contains("button \"Finish\""))
+        assertFalse(listing.substringAfter("[screen]").contains("Finish"))
+        assertTrue(listing.substringAfter("[screen]").contains("text \"Today\""))
     }
 
     @Test fun offscreenScrollContentIsMarkedAndHiddenNodesAreDropped() {

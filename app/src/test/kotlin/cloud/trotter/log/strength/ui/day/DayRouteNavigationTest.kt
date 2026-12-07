@@ -57,12 +57,13 @@ import cloud.trotter.log.strength.time.CivilTime
 import cloud.trotter.log.strength.time.CivilTimeSource
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -76,11 +77,13 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
+@OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w411dp-h891dp")
 class DayRouteNavigationTest {
     @get:Rule val rule = createComposeRule()
 
+    private val storageDispatcher = StandardTestDispatcher()
     private lateinit var db: StrengthDatabase
     private lateinit var settings: SettingsStore
     private lateinit var repo: TrackerRepository
@@ -96,8 +99,10 @@ class DayRouteNavigationTest {
     fun setUp() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         db = Room.inMemoryDatabaseBuilder(context, StrengthDatabase::class.java)
-            .allowMainThreadQueries().build()
-        storeScope = CoroutineScope(Dispatchers.IO + Job())
+            .allowMainThreadQueries()
+            .setQueryCoroutineContext(storageDispatcher)
+            .build()
+        storeScope = CoroutineScope(storageDispatcher + Job())
         val dataStore = PreferenceDataStoreFactory.create(scope = storeScope) {
             File.createTempFile("day-route", ".preferences_pb")
         }
@@ -109,8 +114,9 @@ class DayRouteNavigationTest {
     fun tearDown() {
         if (::viewModel.isInitialized) viewModel.viewModelScope.cancel()
         if (::todayViewModel.isInitialized) todayViewModel.viewModelScope.cancel()
-        db.close()
         storeScope.cancel()
+        storageDispatcher.scheduler.runCurrent()
+        db.close()
     }
 
     @Test
@@ -135,7 +141,8 @@ class DayRouteNavigationTest {
 
     @Test
     fun todayCardioLinkOpensItsPlanWhileAnotherPlanIsSelected() {
-        val displayedPlan = runBlocking {
+        var displayedPlan = 0L
+        runTest(storageDispatcher) {
             repo.replaceProgram(Program(listOf(
                 ProgramDay("A", "Strength", "", listOf(ProgramExercise("bb_back_squat"))),
                 ProgramDay("C1", "Cardio", "", emptyList(), kind = ProgramDayKind.CARDIO,
@@ -152,7 +159,7 @@ class DayRouteNavigationTest {
             val otherPlan = repo.plans.duplicatePlan(planId, "Other")
             repo.plans.selectPlan(otherPlan)
             assertEquals(otherPlan, repo.plans.selectedPlanIdFlow.first())
-            planId
+            displayedPlan = planId
         }
         rule.runOnUiThread {
             todayViewModel = TodayViewModel(repo, object : CivilTimeSource {
@@ -205,14 +212,14 @@ class DayRouteNavigationTest {
                 }
             }
         } }
-        rule.waitUntil(5_000) {
+        awaitState {
             rule.runOnIdle { todayViewModel.uiState.value.otherDays.any { it.planId == displayedPlan && it.dayId == "C1" } }
         }
         rule.runOnIdle { assertEquals(displayedPlan, todayViewModel.uiState.value.resume?.planId) }
 
         rule.onNodeWithText("Other days").performClick()
         rule.onNodeWithText("My plan · Day C1").performClick()
-        rule.waitUntil(5_000) {
+        awaitState {
             rule.runOnIdle { ::viewModel.isInitialized && !viewModel.uiState.value.loading }
         }
 
@@ -226,7 +233,7 @@ class DayRouteNavigationTest {
     }
 
     private fun assertBackPops(timedReps: Boolean, systemBack: Boolean, intervals: Boolean = false) {
-        runBlocking {
+        runTest(storageDispatcher) {
             repo.replaceProgram(Program(listOf(ProgramDay(
                 "A", "Workout", "",
                 exercises = if (timedReps) listOf(ProgramExercise(
@@ -267,7 +274,7 @@ class DayRouteNavigationTest {
             }
         }
         rule.runOnIdle { navController.navigate(Routes.DAY) }
-        rule.waitUntil(5_000) {
+        awaitState {
             rule.runOnIdle {
                 val state = viewModel.uiState.value
                 !state.loading && if (timedReps) state.exercises.firstOrNull()?.rows?.isNotEmpty() == true
@@ -276,7 +283,7 @@ class DayRouteNavigationTest {
         }
         if (timedReps) {
             rule.runOnIdle { viewModel.startWorkout() }
-            rule.waitUntil(5_000) { rule.runOnIdle { viewModel.uiState.value.runOpen } }
+            awaitState { rule.runOnIdle { viewModel.uiState.value.runOpen } }
         }
         rule.runOnIdle {
             if (timedReps) {
@@ -284,7 +291,7 @@ class DayRouteNavigationTest {
                 viewModel.startTimedRep(card.programExerciseId, card.focusIndex)
             } else viewModel.startCardio()
         }
-        rule.waitUntil(5_000) {
+        awaitState {
             rule.runOnIdle {
                 val state = viewModel.uiState.value
                 if (timedReps) state.timedRepRunning else state.cardio?.run?.running == true
@@ -308,6 +315,13 @@ class DayRouteNavigationTest {
             assertEquals(Routes.TODAY, navController.currentDestination?.route)
             assertFalse(view.keepScreenOn)
             assertEquals(deadlineBeforeBack, alarm.deadline)
+        }
+    }
+
+    private fun awaitState(condition: () -> Boolean) {
+        rule.mainClock.advanceTimeUntil(5_000) {
+            storageDispatcher.scheduler.runCurrent()
+            condition()
         }
     }
 

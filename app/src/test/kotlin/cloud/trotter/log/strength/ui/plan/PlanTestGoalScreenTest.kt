@@ -14,6 +14,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
+import cloud.trotter.log.strength.RequestedWindowSizeRule
 import cloud.trotter.log.strength.domain.model.TestEventGoal
 import cloud.trotter.log.strength.domain.model.TestGoal
 import cloud.trotter.log.strength.domain.standards.TestEvents
@@ -23,9 +24,7 @@ import cloud.trotter.log.strength.ui.log.JournalBuilder
 import cloud.trotter.log.strength.ui.log.TestTrendCardView
 import cloud.trotter.log.strength.ui.log.testResultFixture
 import cloud.trotter.log.strength.ui.theme.AppTheme
-import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -36,20 +35,10 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w411dp-h1200dp")
 class PlanTestGoalScreenTest {
+    @get:Rule val requestedWindowSize = RequestedWindowSizeRule()
     @get:Rule val rule = createComposeRule()
-    private var previousWindowSize: String? = null
     private fun actions() = PlanActions({}, {}, {})
     private val draft = TestGoalDraft(mapOf("aft_hrp" to "40", "aft_plank" to "3:40"))
-
-    @Before fun useRequestedWindowSize() {
-        previousWindowSize = System.getProperty(WINDOW_SIZE)
-        System.setProperty(WINDOW_SIZE, "true")
-    }
-
-    @After fun restoreWindowSize() {
-        val previous = previousWindowSize
-        if (previous == null) System.clearProperty(WINDOW_SIZE) else System.setProperty(WINDOW_SIZE, previous)
-    }
 
     @Test fun `case 60 the editor refuses a required hold above the cap`() {
         val event = TestEvents.get("wall_sit:MAX_HOLD")
@@ -215,6 +204,4 @@ class PlanTestGoalScreenTest {
         rule.onNodeWithText("Cancel").performClick()
         assertEquals(true, dismissed)
     }
-
-    private companion object { const val WINDOW_SIZE = "robolectric.windowManager.useRequestedSize" }
 }

@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.Popup
 import androidx.test.espresso.Espresso
+import cloud.trotter.log.strength.RequestedWindowSizeRule
 import cloud.trotter.log.strength.domain.model.CardioActivity
 import cloud.trotter.log.strength.ui.components.AppModalBottomSheet
 import cloud.trotter.log.strength.ui.day.CardioBlockDraft
@@ -46,6 +47,8 @@ import cloud.trotter.log.strength.ui.theme.AppTheme
 import com.github.takahirom.roborazzi.InternalRoborazziApi
 import com.github.takahirom.roborazzi.fetchRobolectricWindowRoots
 import java.io.File
+import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.test.assertFailsWith
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -72,6 +75,7 @@ import org.robolectric.annotation.GraphicsMode
 class ReplaySafetyTest {
     private lateinit var crashes: AppCrashes
     @get:Rule val compose = createComposeRule(effectContext = CoroutineExceptionHandler { _, error -> crashes.record(error) })
+    @get:Rule val requestedWindowSize = RequestedWindowSizeRule { it.methodName == "consecutiveBacksWaitForSheetWindowRemovalBeforeLeavingTheScreen" }
     @get:Rule val temporary = TemporaryFolder()
 
     @Test fun enabledSelectorFollowsTheMaterialButtonGate() {
@@ -129,57 +133,131 @@ class ReplaySafetyTest {
         assertFalse(compose.mainClock.autoAdvance)
     }
 
+    @Test fun missingSelectionKeepsNotFoundWhenComposeTimesOutDuringSearch() {
+        compose.setContent { AppTheme { Text("Stable screen") } }
+        val nanos = AtomicLong()
+        val deadline = StepDeadline(60_000, nanoTime = nanos::get)
+        val selector = requireNotNull(Step.parse(Json.parseToJsonElement(
+            """{"scrollTo":{"text":"Missing"}}""",
+        )).selector)
+        val error = assertFailsWith<PlaytestError> {
+            deadline.run(compose) {
+                Selectors(compose, compose.density.density).await(selector, deadline, search = {
+                    deadline.call {
+                        nanos.set(60_000_000_000L)
+                        throw TimeoutException("Compose wait crossed the deadline")
+                    }
+                })
+            }
+        }
+        assertEquals("not-found", error.kind)
+    }
+
+    @Test fun missingSelectionKeepsNotFoundWhenLessThanAMillisecondRemains() {
+        compose.setContent { AppTheme { Text("Stable screen") } }
+        val nanos = AtomicLong()
+        val deadline = StepDeadline(60_000, nanoTime = nanos::get)
+        val selector = requireNotNull(Step.parse(Json.parseToJsonElement(
+            """{"scrollTo":{"text":"Missing"}}""",
+        )).selector)
+        val error = assertFailsWith<PlaytestError> {
+            deadline.run(compose) {
+                Selectors(compose, compose.density.density).await(selector, deadline, search = {
+                    nanos.set(59_999_500_000L)
+                    deadline.call { error("The exhausted budget must prevent another Compose call") }
+                })
+            }
+        }
+        assertEquals("not-found", error.kind)
+    }
+
+    @Test fun aSearchMatchDoesNotHideAResolutionTimeout() {
+        val visible = mutableStateOf(false)
+        compose.setContent { AppTheme { if (visible.value) Text("Found later") else Text("Stable screen") } }
+        val nanos = AtomicLong()
+        val deadline = StepDeadline(60_000, nanoTime = nanos::get)
+        val selector = requireNotNull(Step.parse(Json.parseToJsonElement(
+            """{"scrollTo":{"text":"Found later"}}""",
+        )).selector)
+        val error = assertFailsWith<PlaytestError> {
+            deadline.run(compose) {
+                Selectors(compose, compose.density.density).await(selector, deadline, search = {
+                    compose.runOnIdle { visible.value = true }
+                    compose.onNodeWithText("Found later").assertExists()
+                    nanos.set(60_000_000_000L)
+                    true
+                })
+            }
+        }
+        assertEquals("timeout", error.kind)
+    }
+
+    @Test fun aResolvedSelectionDoesNotHideAnActionTimeout() {
+        compose.setContent { AppTheme { Text("Stable screen") } }
+        val nanos = AtomicLong()
+        val deadline = StepDeadline(60_000, nanoTime = nanos::get)
+        val selector = requireNotNull(Step.parse(Json.parseToJsonElement(
+            """{"expect":{"text":"Stable screen"}}""",
+        )).selector)
+        var resolved = false
+        val error = assertFailsWith<PlaytestError> {
+            deadline.run(compose) {
+                Selectors(compose, compose.density.density).await(selector, deadline)
+                resolved = true
+                deadline.call {
+                    nanos.set(60_000_000_000L)
+                    throw TimeoutException("Action wait crossed the deadline")
+                }
+            }
+        }
+        assertTrue(resolved)
+        assertEquals("timeout", error.kind)
+    }
+
     @OptIn(ExperimentalMaterial3Api::class, InternalRoborazziApi::class)
     @Test fun consecutiveBacksWaitForSheetWindowRemovalBeforeLeavingTheScreen() {
-        val requestedSize = System.getProperty("robolectric.windowManager.useRequestedSize")
-        System.setProperty("robolectric.windowManager.useRequestedSize", "true")
-        try {
-            val workout = mutableStateOf(true)
-            val sheet = mutableStateOf(false)
-            val time = PlaytestTime()
-            val before = time.clock.instant()
-            compose.mainClock.autoAdvance = false
-            compose.setContent {
-                AppTheme {
-                    BackHandler(enabled = workout.value) { workout.value = false }
-                    Text(if (workout.value) "Workout" else "Today")
-                    if (sheet.value) {
-                        AppModalBottomSheet(
-                            onDismissRequest = { sheet.value = false },
-                            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-                        ) { Text("Lift list") }
-                    }
+        val workout = mutableStateOf(true)
+        val sheet = mutableStateOf(false)
+        val time = PlaytestTime()
+        val before = time.clock.instant()
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            AppTheme {
+                BackHandler(enabled = workout.value) { workout.value = false }
+                Text(if (workout.value) "Workout" else "Today")
+                if (sheet.value) {
+                    AppModalBottomSheet(
+                        onDismissRequest = { sheet.value = false },
+                        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                    ) { Text("Lift list") }
                 }
             }
-            fun settle() {
-                val deadline = StepDeadline(10_000)
-                deadline.run(compose) {
-                    compose.settleSemantics(deadline, awaitPendingWork = { deadline.io {} }) {}
-                }
-            }
-            settle()
-            val activityWindows = compose.runOnUiThread { fetchRobolectricWindowRoots().map { it.decorView }.toSet() }
-            compose.runOnUiThread { sheet.value = true }
-            settle()
-            compose.onNodeWithText("Lift list").assertExists()
-            assertTrue(compose.runOnUiThread { fetchRobolectricWindowRoots().size } > activityWindows.size)
-
-            Espresso.pressBackUnconditionally()
-            settle()
-            assertFalse(sheet.value)
-            assertTrue(workout.value)
-            assertEquals(activityWindows, compose.runOnUiThread { fetchRobolectricWindowRoots().map { it.decorView }.toSet() })
-
-            Espresso.pressBackUnconditionally()
-            settle()
-            assertFalse(workout.value)
-            compose.onNodeWithText("Today").assertExists()
-            assertEquals(before, time.clock.instant())
-            assertFalse(compose.mainClock.autoAdvance)
-        } finally {
-            if (requestedSize == null) System.clearProperty("robolectric.windowManager.useRequestedSize")
-            else System.setProperty("robolectric.windowManager.useRequestedSize", requestedSize)
         }
+        fun settle() {
+            val deadline = StepDeadline(10_000)
+            deadline.run(compose) {
+                compose.settleSemantics(deadline, awaitPendingWork = { deadline.io {} }) {}
+            }
+        }
+        settle()
+        val activityWindows = compose.runOnUiThread { fetchRobolectricWindowRoots().map { it.decorView }.toSet() }
+        compose.runOnUiThread { sheet.value = true }
+        settle()
+        compose.onNodeWithText("Lift list").assertExists()
+        assertTrue(compose.runOnUiThread { fetchRobolectricWindowRoots().size } > activityWindows.size)
+
+        Espresso.pressBackUnconditionally()
+        settle()
+        assertFalse(sheet.value)
+        assertTrue(workout.value)
+        assertEquals(activityWindows, compose.runOnUiThread { fetchRobolectricWindowRoots().map { it.decorView }.toSet() })
+
+        Espresso.pressBackUnconditionally()
+        settle()
+        assertFalse(workout.value)
+        compose.onNodeWithText("Today").assertExists()
+        assertEquals(before, time.clock.instant())
+        assertFalse(compose.mainClock.autoAdvance)
     }
 
     @Test fun cardioActivityAnchorAllowsDropdownTap() {

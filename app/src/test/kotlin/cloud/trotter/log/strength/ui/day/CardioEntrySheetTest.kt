@@ -14,13 +14,12 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import cloud.trotter.log.strength.RequestedWindowSizeRule
 import cloud.trotter.log.strength.domain.model.CardioActivity
 import cloud.trotter.log.strength.domain.units.DistanceUnit
 import cloud.trotter.log.strength.ui.components.LocalDistanceUnit
 import cloud.trotter.log.strength.ui.theme.AppTheme
 import org.junit.Assert.assertEquals
-import org.junit.Before
-import org.junit.After
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -35,19 +34,8 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w411dp-h891dp")
 class CardioEntrySheetTest {
+    @get:Rule val requestedWindowSize = RequestedWindowSizeRule()
     @get:Rule val rule = createComposeRule()
-    private var originalWindowSize: String? = null
-
-    @Before fun useRequestedWindowSize() {
-        originalWindowSize = System.getProperty("robolectric.windowManager.useRequestedSize")
-        System.setProperty("robolectric.windowManager.useRequestedSize", "true")
-    }
-
-    @After fun restoreWindowSize() {
-        val previous = originalWindowSize
-        if (previous == null) System.clearProperty("robolectric.windowManager.useRequestedSize")
-        else System.setProperty("robolectric.windowManager.useRequestedSize", previous)
-    }
 
     private fun endError(end: Long): String = "Ends at " + Instant.ofEpochMilli(end).atZone(ZoneId.systemDefault())
         .format(DateTimeFormatter.ofPattern("HH:mm", Locale.US)) + ", after now"

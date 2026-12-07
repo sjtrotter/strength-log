@@ -1,5 +1,6 @@
 package cloud.trotter.log.strength.ui.plan
 
+import cloud.trotter.log.strength.RequestedWindowSizeRule
 import cloud.trotter.log.strength.data.OldWizardPlan
 import cloud.trotter.log.strength.data.OldWizardPlans
 import cloud.trotter.log.strength.data.serialization.PlanSettingsJson
@@ -44,9 +45,7 @@ import cloud.trotter.log.strength.domain.model.PlanGoal
 import cloud.trotter.log.strength.domain.planner.RunPhase
 import cloud.trotter.log.strength.domain.planner.RecentRace
 import cloud.trotter.log.strength.domain.model.CardioActivity
-import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -144,19 +143,8 @@ class PlanScreenTest {
         rule.onNodeWithText("Predicted 52:07 from 5 km in 25:00").assertIsDisplayed()
     }
 
+    @get:Rule val requestedWindowSize = RequestedWindowSizeRule()
     @get:Rule val rule = createComposeRule()
-    private var previousWindowSize: String? = null
-
-    @Before fun useRequestedWindowSize() {
-        previousWindowSize = System.getProperty(REQUESTED_WINDOW_SIZE)
-        System.setProperty(REQUESTED_WINDOW_SIZE, "true")
-    }
-
-    @After fun restoreWindowSize() {
-        val previous = previousWindowSize
-        if (previous == null) System.clearProperty(REQUESTED_WINDOW_SIZE)
-        else System.setProperty(REQUESTED_WINDOW_SIZE, previous)
-    }
 
     private fun actions() = PlanActions(onOpenDay = {}, onOpenPlans = {}, onSetUpProgram = {})
 
@@ -634,6 +622,3 @@ class PlanScreenTest {
     }
 
 }
-
-/** Robolectric's full-screen frame for wrap-content dialogs can prevent text fields from settling. */
-private const val REQUESTED_WINDOW_SIZE = "robolectric.windowManager.useRequestedSize"

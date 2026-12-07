@@ -11,9 +11,10 @@ internal class StepDeadline(
     private val timeoutMs: Long,
     index: Int? = null,
     private val operation: String = index?.let { "Step $it" } ?: "Launch",
+    private val nanoTime: () -> Long = System::nanoTime,
 ) : IdlingResource {
-    private val started = System.nanoTime()
-    private val remainingNanos: Long get() = timeoutMs * 1_000_000 - (System.nanoTime() - started)
+    private val started = nanoTime()
+    private val remainingNanos: Long get() = timeoutMs * 1_000_000 - (nanoTime() - started)
     val expired: Boolean get() = remainingNanos <= 0
 
     // Compose also polls this during nested waits inside gestures and lazy scrolling.
@@ -112,6 +113,16 @@ internal class StepDeadline(
         }
         checkTime()
         return result
+    }
+
+    fun <T> selecting(failure: () -> PlaytestError?, block: () -> T): T = try {
+        block()
+    } catch (error: PlaytestError) {
+        // Espresso budgets use whole milliseconds; lookup owns exhaustion until a target is resolved.
+        if (error.kind == "timeout" && remainingNanos < 1_000_000) {
+            failure()?.let { throw it }
+        }
+        throw error
     }
 
     fun <T> io(block: suspend () -> T): T = call {

@@ -6,7 +6,7 @@ import androidx.test.espresso.IdlingPolicies
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
-/** One monotonic, real-time budget shared by lookup, action, settling, and capture. */
+/** One monotonic, real-time budget for an action and settling, or for a capture. */
 internal class StepDeadline(
     private val timeoutMs: Long,
     index: Int? = null,
@@ -35,7 +35,8 @@ internal class StepDeadline(
     )
 
     fun <T> withWatchdog(onTimeout: (PlaytestError) -> Unit, block: () -> T): T {
-        val lock = Any()
+        // Nested watchdogs share the callback: hold its lock through reporting and halt.
+        val lock = onTimeout
         var finished = false
         val watchdog = Executors.newSingleThreadScheduledExecutor { task ->
             Thread(task, "playtest-watchdog").apply { isDaemon = true }

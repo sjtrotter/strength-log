@@ -90,13 +90,11 @@ class InteractionSettleTest {
         compose.runOnUiThread { changed.value = true }
         var waited = false
         var frames = 0
-        val deadline = StepDeadline(10_000)
-        deadline.run(compose) {
+        runStepWithCapture(compose, 0, script.steps.single().timeoutMs, action = { deadline ->
             settleReplayStep(script.steps.single(), interaction = {
                 compose.settleSemantics(deadline, awaitPendingWork = { waited = true }) { frames++ }
             }, other = { error("Checkpoint must check pending recomposer and window work") })
-            captures.step(0, script.steps.single(), deadline)
-        }
+        }, capture = { deadline -> captures.step(0, script.steps.single(), deadline) })
         assertTrue(waited)
         assertTrue(frames >= 6)
         val capture = File(artifacts.directory, "steps/000-checkpoint-settled.json").readText()

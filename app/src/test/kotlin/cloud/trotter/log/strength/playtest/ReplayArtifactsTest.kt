@@ -9,8 +9,13 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import cloud.trotter.log.strength.ui.theme.AppTheme
 import java.io.File
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.test.assertFailsWith
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -110,6 +115,53 @@ class ReplayArtifactsTest {
         assertEquals(listOf(1), artifacts.optionalSkipped)
     }
 
+    @Test fun captureCanOutlastTheRemainingActionBudget() {
+        val artifacts = runArtifacts()
+        var ok = false
+        captureAfterAction(artifacts, captureMs = 900) { result, skipped ->
+            ok = result
+            assertEquals(null, skipped)
+        }
+        assertTrue(ok)
+        assertTrue(artifacts.optionalSkipped.isEmpty())
+        assertTrue(File(artifacts.directory, "steps/000-tap-skip.png").isFile)
+        assertTrue(File(artifacts.directory, "steps/000-tap-skip.json").isFile)
+        assertFalse(File(artifacts.directory, "error.json").exists())
+    }
+
+    @Test fun captureExceedingItsOwnBudgetFailsAsTimeoutEvenForAnOptionalStep() {
+        val artifacts = runArtifacts()
+        var ok = true
+        val error = assertFailsWith<PlaytestError> {
+            captureAfterAction(artifacts, captureMs = 10_001) { result, _ -> ok = result }
+        }
+        assertEquals("timeout", error.kind)
+        assertEquals("Step 0 capture exceeded its 10000ms real-time deadline", error.message)
+        assertEquals(false, ok)
+        assertTrue(artifacts.optionalSkipped.isEmpty())
+        val failure = Json.parseToJsonElement(File(artifacts.directory, "error.json").readText()).jsonObject
+        assertEquals(JsonPrimitive("timeout"), failure["class"])
+    }
+
+    private fun captureAfterAction(artifacts: RunArtifacts, captureMs: Long, log: (Boolean, String?) -> Unit) {
+        compose.setContent { AppTheme { Text("Skip") } }
+        val script = Script.parse(temporary.newFile("script.json").apply {
+            writeText("""{"seat":"capture-budget","steps":[{"tap":{"text":"Skip"},"optional":true,"timeoutMs":1000}]}""")
+        })
+        artifacts.script = script
+        val step = script.steps.single()
+        val captures = ReplayCaptures(compose, artifacts, script)
+        val nanos = AtomicLong()
+        runCapturedStep(0, step, artifacts, captures, log = log) {
+            runStepWithCapture(compose, 0, step.timeoutMs, nanoTime = nanos::get, action = { deadline ->
+                deadline.call { nanos.addAndGet(900_000_000L) }
+            }, capture = { deadline ->
+                deadline.call { nanos.addAndGet(captureMs * 1_000_000) }
+                captures.step(0, step, deadline)
+            })
+        }
+    }
+
     private fun runArtifacts(captureFrom: Int = 0): RunArtifacts =
         RunArtifacts(temporary.newFolder("artifacts"), captureFrom)
 
@@ -139,9 +191,8 @@ class ReplayArtifactsTest {
         val launchDeadline = StepDeadline(20_000)
         launchDeadline.run(compose) { captures.launch(launchDeadline) }
         script.steps.forEachIndexed { index, step ->
-            val deadline = StepDeadline(step.timeoutMs, index)
             runCapturedStep(index, step, artifacts, captures, log = { _, _ -> }) {
-                deadline.run(compose) {
+                runStepWithCapture(compose, index, step.timeoutMs, action = { deadline ->
                     when (step.action) {
                         "tap" -> {
                             Selectors(compose, compose.density.density).await(requireNotNull(step.selector), deadline)
@@ -151,8 +202,7 @@ class ReplayArtifactsTest {
                         "checkpoint", "note" -> Unit
                         else -> error("Unsupported capture fixture action: ${step.action}")
                     }
-                    captures.step(index, step, deadline)
-                }
+                }, capture = { deadline -> captures.step(index, step, deadline) })
             }
         }
     }

@@ -47,7 +47,7 @@ internal class ReplayCaptures(
     }
 
     fun failure(name: String, error: Throwable, header: String = name) {
-        val deadline = StepDeadline(1_000)
+        val deadline = StepDeadline(FAILURE_CAPTURE_TIMEOUT_MS)
         try {
             deadline.run(compose) { capture(name, png = true, header) }
         } catch (captureError: Throwable) {
@@ -72,5 +72,7 @@ internal class ReplayCaptures(
         pending.clear()
     }
 }
+
+internal const val FAILURE_CAPTURE_TIMEOUT_MS = 1_000L
 
 private val PATH_ACTIONS = setOf("tap", "longPress", "type", "scrollTo", "swipe", "back", "advance", "recreate")

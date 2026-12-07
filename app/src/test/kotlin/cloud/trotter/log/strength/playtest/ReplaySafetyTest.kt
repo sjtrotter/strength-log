@@ -499,7 +499,7 @@ class ReplaySafetyTest {
             val error = assertFailsWith<PlaytestError> {
                 perform("""{"scrollTo":{"text":"$label"$scope},"timeoutMs":10000}""")
             }
-            assertEquals("not-found", error.kind)
+            assertEquals(error.stackTraceToString(), "not-found", error.kind)
         }
         assertEquals(0, underneath.firstVisibleItemIndex)
         assertEquals(0, underneath.firstVisibleItemScrollOffset)

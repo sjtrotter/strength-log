@@ -34,10 +34,11 @@ import cloud.trotter.log.strength.ui.theme.AppTheme
 import java.io.File
 import java.time.Duration
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -48,10 +49,12 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
+@OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w411dp-h891dp")
 class WorkoutSetRouteTest {
     @get:Rule val rule = createComposeRule()
+    private val storageDispatcher = StandardTestDispatcher()
     private lateinit var db: StrengthDatabase
     private lateinit var settings: SettingsStore
     private lateinit var repo: TrackerRepository
@@ -60,14 +63,16 @@ class WorkoutSetRouteTest {
 
     @Before fun setUp() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        db = Room.inMemoryDatabaseBuilder(context, StrengthDatabase::class.java).allowMainThreadQueries().build()
-        storeScope = CoroutineScope(Dispatchers.IO + Job())
+        db = Room.inMemoryDatabaseBuilder(context, StrengthDatabase::class.java).allowMainThreadQueries()
+            .setQueryCoroutineContext(storageDispatcher)
+            .build()
+        storeScope = CoroutineScope(storageDispatcher + Job())
         val preferences = PreferenceDataStoreFactory.create(scope = storeScope) {
             File.createTempFile("set-screen-route", ".preferences_pb")
         }
         settings = SettingsStore(preferences)
         repo = TrackerRepository(db, db.programDao(), db.sessionDao(), db.customExerciseDao(), settings)
-        runBlocking {
+        runTest(storageDispatcher) {
             repo.replaceProgram(Program(listOf(ProgramDay("A", "Strength", "", listOf(ProgramExercise("bb_back_squat"))))))
         }
     }
@@ -75,6 +80,7 @@ class WorkoutSetRouteTest {
     @After fun tearDown() {
         if (::viewModel.isInitialized) viewModel.viewModelScope.cancel()
         storeScope.cancel()
+        storageDispatcher.scheduler.runCurrent()
         db.close()
     }
 
@@ -86,7 +92,7 @@ class WorkoutSetRouteTest {
     }
 
     @Test fun sprintTimerReadsTheProvidedElapsedClock() {
-        runBlocking {
+        runTest(storageDispatcher) {
             val id = repo.plans.createAuthoredPlan("Sprint", "Sprint")
             repo.plans.publishCreatedAuthoredPlan(id)
             repo.replaceProgram(Planner.plan(SetupAnswers(branch = PlanBranch.SPRINT, days = 2, minutes = 60,
@@ -101,7 +107,7 @@ class WorkoutSetRouteTest {
         }
         show(clock)
         fun awaitRun(position: Int, running: Boolean) {
-            rule.waitUntil(5_000) {
+            awaitState {
                 shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
                 rule.runOnIdle {
                     val run = viewModel.uiState.value.cardio?.run
@@ -144,8 +150,15 @@ class WorkoutSetRouteTest {
         rule.setContent { AppTheme {
             DayRoute(onCreateExercise = {}, onSetUpProgram = {}, onFinishSession = {}, viewModel = viewModel)
         } }
-        rule.waitUntil(5_000) {
+        awaitState {
             rule.runOnIdle { viewModel.uiState.value.exercises.firstOrNull()?.rows?.isNotEmpty() == true }
+        }
+    }
+
+    private fun awaitState(condition: () -> Boolean) {
+        rule.mainClock.advanceTimeUntil(5_000) {
+            storageDispatcher.scheduler.runCurrent()
+            condition()
         }
     }
 

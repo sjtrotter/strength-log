@@ -26,6 +26,7 @@ import cloud.trotter.log.strength.domain.sync.WatchExercise
 import cloud.trotter.log.strength.domain.sync.WatchSet
 import cloud.trotter.log.strength.domain.sync.WatchSnapshot
 import cloud.trotter.log.strength.wear.theme.WearTrackerTheme
+import org.junit.After
 import org.junit.Before
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -37,11 +38,19 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class DialSemanticsTest {
+    private var previousWindowSize: String? = null
     @Before
     fun requestedWindowSize() {
+        previousWindowSize = System.getProperty("robolectric.windowManager.useRequestedSize")
         System.setProperty("robolectric.windowManager.useRequestedSize", "true")
     }
 
+
+    @After fun restoreWindowSize() {
+        val previous = previousWindowSize
+        if (previous == null) System.clearProperty("robolectric.windowManager.useRequestedSize")
+        else System.setProperty("robolectric.windowManager.useRequestedSize", previous)
+    }
 
     @get:Rule
     val composeTestRule = createComposeRule()

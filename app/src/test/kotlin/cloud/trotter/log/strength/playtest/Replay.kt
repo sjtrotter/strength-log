@@ -373,7 +373,7 @@ internal class ReplayActions(private val compose: ComposeTestRule, private val s
     }
 
     /** The paused Compose clock must advance for lazy scrolling to compose new items. */
-    private fun searchLazy(selector: Selector, scope: SemanticsMatcher, deadline: StepDeadline) {
+    private fun searchLazy(selector: Selector, scope: SemanticsMatcher, deadline: StepDeadline): Boolean {
         val matcher = selectors.matcher(selector) and scope
         val ids = deadline.call { compose.onAllNodes(hasScrollAction() and scope).fetchSemanticsNodes(atLeastOneRootRequired = false) }
             .filter { it.config.contains(SemanticsActions.ScrollToIndex) }.map { it.id }
@@ -381,7 +381,7 @@ internal class ReplayActions(private val compose: ComposeTestRule, private val s
             val container = compose.onAllNodes(SemanticsMatcher("node $id") { it.id == id } and scope)
             fun current() = deadline.call { container.fetchSemanticsNodes(atLeastOneRootRequired = false).singleOrNull() }
             val initial = current() ?: return@forEach
-            if (initial.containsMatch(matcher)) return
+            if (initial.containsMatch(matcher)) return true
             val start = initial.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)
                 ?: initial.config.getOrNull(SemanticsProperties.HorizontalScrollAxisRange)
             // ScrollToIndex(0) throws on an empty list, which is also already at its start.
@@ -392,7 +392,7 @@ internal class ReplayActions(private val compose: ComposeTestRule, private val s
             }
             repeat(MAX_LAZY_PAGES) {
                 val node = current() ?: return@forEach
-                if (node.containsMatch(matcher)) return
+                if (node.containsMatch(matcher)) return true
                 val vertical = node.config.contains(SemanticsProperties.VerticalScrollAxisRange)
                 val axisKey = if (vertical) SemanticsProperties.VerticalScrollAxisRange else SemanticsProperties.HorizontalScrollAxisRange
                 val axis = node.config.getOrNull(axisKey) ?: return@forEach
@@ -404,6 +404,7 @@ internal class ReplayActions(private val compose: ComposeTestRule, private val s
                 if (after.config.getOrNull(axisKey)?.value() == before) return@forEach
             }
         }
+        return false
     }
 
     private fun scrollBy(container: SemanticsNode, dx: Float, dy: Float, deadline: StepDeadline) {

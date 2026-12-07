@@ -11,9 +11,12 @@ internal class StepDeadline(
     private val timeoutMs: Long,
     index: Int? = null,
     private val operation: String = index?.let { "Step $it" } ?: "Launch",
+    private val nanoTime: () -> Long = System::nanoTime,
 ) : IdlingResource {
-    private val started = System.nanoTime()
-    private val remainingNanos: Long get() = timeoutMs * 1_000_000 - (System.nanoTime() - started)
+    private val started = nanoTime()
+    private var waitBudgetMs = Long.MAX_VALUE
+    private var completedCallTimeout: PlaytestError? = null
+    private val remainingNanos: Long get() = timeoutMs * 1_000_000 - (nanoTime() - started)
     val expired: Boolean get() = remainingNanos <= 0
 
     // Compose also polls this during nested waits inside gestures and lazy scrolling.
@@ -101,17 +104,38 @@ internal class StepDeadline(
         // Robolectric's Compose idling strategy reads Espresso's master policy.
         // Refresh both policies before each call, rather than giving each fetch a new budget.
         val millis = remainingNanos / 1_000_000
+        waitBudgetMs = millis
         if (millis < 1) throw timeout()
         IdlingPolicies.setMasterPolicyTimeout(millis, TimeUnit.MILLISECONDS)
         IdlingPolicies.setIdlingResourceTimeout(millis, TimeUnit.MILLISECONDS)
         val result = try {
             block()
         } catch (error: Throwable) {
-            if (error.isWaitTimeout() || expired && error !is PlaytestError) throw timeout(error)
+            // Classified failures retain their kind, details, and original cause through nested calls.
+            if (error is PlaytestError) throw error
+            if (error.isWaitTimeout() || expired) throw timeout(error)
             throw error
         }
-        checkTime()
+        // Only a successful return earns this marker: other cause-less timeouts can come
+        // from checkTime(), an exhausted pre-call budget, or an interrupted storage wait.
+        if (expired) throw timeout().also { completedCallTimeout = it }
         return result
+    }
+
+    fun <T> selecting(failure: () -> PlaytestError?, block: () -> T): T = try {
+        block()
+    } catch (error: PlaytestError) {
+        // Allow for Espresso's whole milliseconds and Compose's currentTimeMillis expiry check.
+        // A completed operation exhausted the search budget regardless of how much it was given.
+        // Keep the stall cutoff for failed waits and pre-call deadline checks.
+        if (error.kind == "timeout" && remainingNanos < 5_000_000 &&
+            (error === completedCallTimeout || waitBudgetMs < SELECTION_STALL_MS)) {
+            failure()?.let {
+                it.addSuppressed(error)
+                throw it
+            }
+        }
+        throw error
     }
 
     fun <T> io(block: suspend () -> T): T = call {
@@ -143,3 +167,6 @@ internal fun Throwable.isWaitTimeout(): Boolean = generateSequence(this) { it.ca
 /** The watchdog only catches a step that cannot return. A slow but progressing slice of an
  *  advance can overrun the deadline by seconds, so the grace is generous. */
 private const val HANG_GRACE_MS = 30_000L
+
+// A wait given at least a second without idling is a stall, even during selection.
+private const val SELECTION_STALL_MS = 1_000L

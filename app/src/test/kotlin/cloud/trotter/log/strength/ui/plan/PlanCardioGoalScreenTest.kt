@@ -2,6 +2,7 @@ package cloud.trotter.log.strength.ui.plan
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import cloud.trotter.log.strength.RequestedWindowSizeRule
 import cloud.trotter.log.strength.R
 import cloud.trotter.log.strength.domain.model.GoalTime
 import cloud.trotter.log.strength.domain.units.ClockText
@@ -50,9 +51,7 @@ import cloud.trotter.log.strength.transfer.backup.toSnapshot
 import cloud.trotter.log.strength.ui.components.LocalDistanceUnit
 import cloud.trotter.log.strength.ui.theme.AppTheme
 import java.time.LocalDate
-import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -62,20 +61,10 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w411dp-h891dp")
 class PlanCardioGoalScreenTest {
-    @get:Rule val rule = createComposeRule()
-    private var previousWindowSize: String? = null
+    @get:Rule(order = 0) val requestedWindowSize = RequestedWindowSizeRule()
+    @get:Rule(order = 1) val rule = createComposeRule()
     private val timed = PlanGoal.Timed(CardioActivity.ROAD_RUN, 3219, 960)
     private fun actions() = PlanActions(onOpenDay = {}, onOpenPlans = {}, onSetUpProgram = {})
-
-    @Before fun useRequestedWindowSize() {
-        previousWindowSize = System.getProperty(WINDOW_SIZE)
-        System.setProperty(WINDOW_SIZE, "true")
-    }
-
-    @After fun restoreWindowSize() {
-        val previous = previousWindowSize
-        if (previous == null) System.clearProperty(WINDOW_SIZE) else System.setProperty(WINDOW_SIZE, previous)
-    }
 
     private fun assertProgress(best: Int?, text: String) {
         rule.setContent { AppTheme { CompositionLocalProvider(LocalDistanceUnit provides DistanceUnit.MI) {
@@ -469,6 +458,4 @@ class PlanCardioGoalScreenTest {
         rule.onNodeWithText(range).assertExists()
         rule.onNodeWithText("Save").assertIsNotEnabled()
     }
-
-    private companion object { const val WINDOW_SIZE = "robolectric.windowManager.useRequestedSize" }
 }

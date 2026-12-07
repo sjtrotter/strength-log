@@ -54,12 +54,21 @@ abstract class ConsoleUiContract {
     // Pixel capture runs on the emulator; Robolectric runs the same geometry contract.
     protected open fun screenshotDirectory(): File? = null
 
+    private var previousWindowSize: String? = null
+
     @After fun captureFinalFrame() {
         // JUnit runs this even after an assertion fails, before the Compose rule disposes the UI.
-        capture("console-${testName.methodName}")
+        try {
+            capture("console-${testName.methodName}")
+        } finally {
+            val previous = previousWindowSize
+            if (previous == null) System.clearProperty("robolectric.windowManager.useRequestedSize")
+            else System.setProperty("robolectric.windowManager.useRequestedSize", previous)
+        }
     }
 
     @Before fun requestedWindowSize() {
+        previousWindowSize = System.getProperty("robolectric.windowManager.useRequestedSize")
         // Match the configured round window.
         System.setProperty("robolectric.windowManager.useRequestedSize", "true")
     }

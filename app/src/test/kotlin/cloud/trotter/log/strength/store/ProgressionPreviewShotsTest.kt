@@ -1,5 +1,6 @@
 package cloud.trotter.log.strength.store
 
+import cloud.trotter.log.strength.RequestedWindowSizeRule
 import cloud.trotter.log.strength.ui.day.receipt.CardioLastTime
 import cloud.trotter.log.strength.ui.day.receipt.rowerPaceReceiptFixture
 import cloud.trotter.log.strength.ui.log.JournalBuilder
@@ -193,29 +194,24 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w360dp-h720dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ProgressionPreviewShotsTest {
-    @get:Rule val rule = createComposeRule()
+    @get:Rule(order = 0) val requestedWindowSize = RequestedWindowSizeRule()
+    @get:Rule(order = 1) val rule = createComposeRule()
     private lateinit var originalLocale: Locale
     private lateinit var originalTimeZone: TimeZone
     private var originalFontScale = 1f
-    private var originalWindowSize: String? = null
 
     @Before fun fixLocaleAndTimeZone() {
         originalLocale = Locale.getDefault()
         originalTimeZone = TimeZone.getDefault()
         originalFontScale = RuntimeEnvironment.getApplication().resources.configuration.fontScale
-        originalWindowSize = System.getProperty(REQUESTED_WINDOW_SIZE)
         Locale.setDefault(Locale.US)
         TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
-        System.setProperty(REQUESTED_WINDOW_SIZE, "true")
     }
 
     @After fun restoreLocaleAndTimeZone() {
         Locale.setDefault(originalLocale)
         TimeZone.setDefault(originalTimeZone)
         RuntimeEnvironment.setFontScale(originalFontScale)
-        val windowSize = originalWindowSize
-        if (windowSize == null) System.clearProperty(REQUESTED_WINDOW_SIZE)
-        else System.setProperty(REQUESTED_WINDOW_SIZE, windowSize)
     }
 
     @Test @Config(qualifiers = "w360dp-h1200dp-xxhdpi")
@@ -1003,6 +999,3 @@ class ProgressionPreviewShotsTest {
         }
     }
 }
-
-/** Robolectric's full-screen frame for wrap-content dialogs keeps a dialog text field relaying out forever. */
-private const val REQUESTED_WINDOW_SIZE = "robolectric.windowManager.useRequestedSize"

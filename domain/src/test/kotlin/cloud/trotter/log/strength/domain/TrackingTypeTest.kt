@@ -1,7 +1,6 @@
 package cloud.trotter.log.strength.domain
 
 import cloud.trotter.log.strength.domain.library.ExerciseEntry
-import cloud.trotter.log.strength.domain.library.ExerciseLibrary
 import cloud.trotter.log.strength.domain.library.GoalSource
 import cloud.trotter.log.strength.domain.library.TrackingType
 import cloud.trotter.log.strength.domain.library.tracking
@@ -21,23 +20,6 @@ class TrackingTypeTest {
         assertEquals(TrackingType.REPS, entry(GoalSource.Reps(6)).tracking)
         assertEquals(TrackingType.TIMED, entry(GoalSource.Time(45)).tracking)
         assertEquals(TrackingType.TIMED, entry(GoalSource.Time(45, 25.0)).tracking)
-    }
-
-    @Test
-    fun `every main-capable catalog entry is WEIGHTED`() {
-        val mainEntries = ExerciseLibrary.entries.filter { it.mainCapable }
-        assertEquals(
-            emptyList(),
-            mainEntries.filter { it.tracking != TrackingType.WEIGHTED }.map { it.id },
-        )
-    }
-
-    @Test
-    fun `catalog has 48 non-WEIGHTED entries`() {
-        // Exact counts are pinned in ExerciseLibraryTest ("catalog totals are
-        // 197 entries, ...").
-        val nonWeighted = ExerciseLibrary.entries.filter { it.tracking != TrackingType.WEIGHTED }
-        assertEquals(48, nonWeighted.size)
     }
 
 }

@@ -49,29 +49,45 @@ class SyncCodecTest {
 
     @Test
     fun `snapshot round-trips through the wire bytes`() {
-        assertEquals(snapshot, SyncCodec.decodeSnapshot(SyncCodec.encodeSnapshot(snapshot)))
-    }
-
-    @Test
-    fun snapshot_with_alternates_round_trips_through_the_wire_bytes() {
-        val withAlternates = snapshot.copy(
+        val populated = snapshot.copy(
             day = snapshot.day.copy(
+                emphasisLine = "quads",
                 exercises = listOf(
                     snapshot.day.exercises.single().copy(
-                        alternates = listOf(
-                            WatchAlternate("conv_dl", "Deadlift"),
-                            WatchAlternate("rdl", "Romanian Deadlift"),
+                        perHand = true, supersetPartnerName = "Pushdown",
+                        sets = listOf(
+                            WatchSet(130.0, 5, "RAMP", done = true, seconds = 45, restAfterSeconds = 90),
+                            WatchSet(235.0, 5, "TOP", done = false, seconds = 60, restAfterSeconds = 180),
                         ),
+                        ssSets = listOf(WatchSet(50.0, 12, "WORK", done = true, seconds = 30, restAfterSeconds = 60)),
+                        goalLabel = "45s +25", tracking = "timed", ssTracking = "reps",
+                        alternates = listOf(WatchAlternate("conv_dl", "Deadlift"), WatchAlternate("rdl", "Romanian Deadlift")),
+                        exerciseId = "trap_dl", targetDetail = "Each side · Red band",
+                        repWindowSeconds = 120, repAim = 40, prescribed = true,
                     ),
                 ),
             ),
+            cycle = listOf(
+                WatchCycleDay("A", "Day A — Squat", listOf(WatchCycleExercise("Squat", 6))),
+                WatchCycleDay("B", "Day B — Hinge", listOf(WatchCycleExercise("Deadlift", 4))),
+            ),
+            epoch = 123,
+            cardio = cloud.trotter.log.strength.domain.model.CardioSuggestion(
+                "Intervals", "Hard", true, loggedStartedAt = 1000, loggedSeconds = 900,
+                mode = "OUTDOOR_RUN", fiveK = true,
+            ),
+            cardioAckStamp = 101, planId = 17, planName = "Strength", runId = "r-1",
+            runStartedAt = 1000, retiredRoundsDone = 2, processedEditStamps = listOf(101, 100),
+            cardioAckedStamps = listOf(101, 100),
+            cardioBlock = WatchCardioBlock("TRACK_RUN", listOf(WatchCardioSetSpec("WORK", "TIME", 900, "DISTANCE", 4000, true))),
+            consoleHints = WatchConsoleHints("mi", listOf(WatchPast(8.0, 1500, 2500)), listOf("LEVEL", "SPEED"), 8.0, true),
+            consoleOutcomes = listOf(WatchConsoleOutcome(100, "ACCEPTED")),
         )
-
-        val decoded = SyncCodec.decodeSnapshot(SyncCodec.encodeSnapshot(withAlternates))
-
-        assertEquals(withAlternates, decoded)
-        assertEquals(listOf("conv_dl", "rdl"), decoded.day.exercises.single().alternates.map { it.exerciseId })
-        assertEquals(listOf("Deadlift", "Romanian Deadlift"), decoded.day.exercises.single().alternates.map { it.name })
+        for (source in listOf(snapshot, populated)) {
+            val decoded = SyncCodec.decodeSnapshot(SyncCodec.encodeSnapshot(source))
+            assertEquals(source, decoded)
+            assertEquals(1, decoded.schemaVersion)
+        }
     }
 
     @Test
@@ -103,37 +119,24 @@ class SyncCodecTest {
     }
 
     @Test
-    fun `snapshot round-trips a set's restAfterSeconds through the wire bytes`() {
-        val withRest = snapshot.copy(
-            day = snapshot.day.copy(
-                exercises = listOf(
-                    snapshot.day.exercises.single().copy(
-                        sets = listOf(WatchSet(255.0, 5, "TOP", done = false, restAfterSeconds = 180)),
-                    ),
-                ),
-            ),
-        )
-        val decoded = SyncCodec.decodeSnapshot(SyncCodec.encodeSnapshot(withRest))
-        assertEquals(withRest, decoded)
-        assertEquals(180, decoded.day.exercises.single().sets.single().restAfterSeconds)
-    }
-
-    @Test
-    fun `snapshot round-trips the program's cycle through the wire bytes`() {
-        val withCycle = snapshot.copy(
-            cycle = listOf(
-                WatchCycleDay("A", "Day A — Squat", listOf(WatchCycleExercise("Squat", 6))),
-                WatchCycleDay("B", "Day B — Hinge", listOf(WatchCycleExercise("Deadlift", 4))),
-            ),
-        )
-        val decoded = SyncCodec.decodeSnapshot(SyncCodec.encodeSnapshot(withCycle))
-        assertEquals(withCycle, decoded)
-        assertEquals(listOf("A", "B"), decoded.cycle.map { it.dayId })
-    }
-
-    @Test
     fun `delta round-trips through the wire bytes`() {
-        assertEquals(delta, SyncCodec.decodeDelta(SyncCodec.encodeDelta(delta)))
+        val plain = SetEditDelta(dayId = "A", programExerciseId = 1L, slot = "main", setIndex = 0, editedAtMillis = 1L)
+        val cases = listOf(
+            delta,
+            SetEditDelta(dayId = "A", programExerciseId = 1L, slot = "main", setIndex = 4,
+                weightLb = 245.0, reps = 5, done = true, editedAtMillis = 1_720_000_000_000L),
+            SetEditDelta(dayId = "A", programExerciseId = 1L, slot = "ss", setIndex = 0, done = true, editedAtMillis = 1L),
+            plain,
+            plain.copy(seconds = 60),
+        )
+        for (source in cases) {
+            val decoded = SyncCodec.decodeDelta(SyncCodec.encodeDelta(source))
+            assertEquals(source, decoded)
+            if (source.slot == "ss" || source == plain || source.seconds == 60) {
+                assertNull(decoded.weightLb)
+                assertNull(decoded.reps)
+            }
+        }
     }
 
     @Test
@@ -142,7 +145,13 @@ class SyncCodecTest {
             {"schemaVersion":2,"revision":1,"suggestedDayId":"A","unit":"lb","futureFlag":true,
              "day":{"dayId":"A","title":"A","accentIndex":0,"exercises":[]}}
         """.trimIndent()
-        assertEquals("A", SyncCodec.decodeSnapshot(withExtra.encodeToByteArray()).suggestedDayId)
+        val formerSnapshotFixture = """
+            {"schemaVersion":1,"revision":7,"suggestedDayId":"A","unit":"lb","futureField":"x",
+             "day":{"dayId":"A","title":"Day A","accentIndex":0,"exercises":[]}}
+        """.trimIndent()
+        for (wire in listOf(withExtra, formerSnapshotFixture)) {
+            assertEquals("A", SyncCodec.decodeSnapshot(wire.encodeToByteArray()).suggestedDayId)
+        }
     }
 
     @Test
@@ -208,24 +217,13 @@ class SyncCodecTest {
     }
 
     @Test
-    fun `a queue mixing old and new format deltas round-trips`() {
-        val queue = listOf(
-            delta,
-            delta.copy(
-                setIndex = 0,
-                editedAtMillis = 2L,
-                done = true,
-                startedAtMillis = 10L,
-                completedAtMillis = 20L,
-            ),
-        )
-        assertEquals(queue, SyncCodec.decodeDeltaQueue(SyncCodec.encodeDeltaQueue(queue)))
-    }
-
-    @Test
     fun `delta queue round-trips and an empty string decodes to empty`() {
         val queue = listOf(delta, delta.copy(setIndex = 0, editedAtMillis = 2L))
-        assertEquals(queue, SyncCodec.decodeDeltaQueue(SyncCodec.encodeDeltaQueue(queue)))
+        val mixed = listOf(delta, delta.copy(setIndex = 0, editedAtMillis = 2L, done = true,
+            startedAtMillis = 10L, completedAtMillis = 20L))
+        for (source in listOf(queue, mixed)) {
+            assertEquals(source, SyncCodec.decodeDeltaQueue(SyncCodec.encodeDeltaQueue(source)))
+        }
         assertEquals(emptyList(), SyncCodec.decodeDeltaQueue(""))
     }
 

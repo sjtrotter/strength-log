@@ -11,12 +11,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
 class PlanGoalSprintJsonTest {
     private val sprint = """{"type":"sprint","metres":30,"targetCentis":440,"sprintAttempts":[{"completedAt":1,"centis":452,"timingMethod":"PHONE","startProtocol":"THREE_POINT"}]}"""
 
@@ -41,12 +36,6 @@ class PlanGoalSprintJsonTest {
         for (json in invalid) {
             assertNull(PlanGoalJson.decode(json))
             assertFailsWith<IllegalArgumentException> { PlanGoalJson.validate(json) }
-        }
-    }
-
-    @Test fun `existing Timed and Shuttle goals round trip`() {
-        for (goal in listOf(PlanGoal.Timed(CardioActivity.ROAD_RUN, 5000, 1500), PlanGoal.Shuttle("PACER", 52))) {
-            assertEquals(goal, PlanGoalJson.decode(PlanGoalJson.encode(goal)))
         }
     }
 

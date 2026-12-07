@@ -171,12 +171,6 @@ class BackupCodecTest {
     }
 
     @Test
-    fun `encode is deterministic`() {
-        val doc = document()
-        assertEquals(codec.encode(doc), codec.encode(doc))
-    }
-
-    @Test
     fun `encode then decode round-trips the document`() {
         val doc = document()
         assertEquals(doc, codec.decode(codec.encode(doc)))

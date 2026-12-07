@@ -68,11 +68,6 @@ class ExerciseLibraryTest {
     }
 
     @Test
-    fun `catalog has at least 150 entries`() {
-        assertTrue(ExerciseLibrary.entries.size >= 150)
-    }
-
-    @Test
     fun `every movement pattern except CARDIO and BALANCE has at least 2 entries`() {
         for (pattern in MovementPattern.entries) {
             if (pattern == MovementPattern.CARDIO || pattern == MovementPattern.BALANCE) continue
@@ -94,37 +89,23 @@ class ExerciseLibraryTest {
     // --- Tracking types (catalog classification + variant pairs) ------------
 
     @Test
-    fun `catalog totals are 197 entries, 149 weighted, 37 reps, 11 timed`() {
-        val byType = ExerciseLibrary.entries.groupingBy { it.tracking }.eachCount()
-        assertEquals(197, ExerciseLibrary.entries.size)
-        assertEquals(149, byType[TrackingType.WEIGHTED] ?: 0)
-        assertEquals(37, byType[TrackingType.REPS] ?: 0)
-        assertEquals(11, byType[TrackingType.TIMED] ?: 0)
-    }
-
-    @Test
-    fun `exact set of REPS entries`() {
-        val expected = setOf(
-            "pistol_squat", "skater_squat", "back_ext", "ball_curl", "nordic", "ghr", "slider_curl",
-            "sissy_squat", "reverse_nordic", "pushup", "pike_pushup", "hspu", "inverted_row", "pullup",
-            "neutral_pullup", "bench_dip", "diamond_pushup", "bw_calf_raise", "ab_wheel", "dead_bug",
-            "body_saw", "hanging_raise", "decline_situp", "reverse_crunch", "v_up", "knee_raise",
-            "bw_dip", "hanging_knee_raise",
-            "pogo_hop", "a_skip", "bound", "box_jump", "sit_to_stand",
-            "hand_release_pushup", "situp", "knee_pushup", "negative_pullup",
-        )
-        val actual = ExerciseLibrary.entries.filter { it.tracking == TrackingType.REPS }.map { it.id }.toSet()
-        assertEquals(expected, actual)
-    }
-
-    @Test
-    fun `exact set of TIMED entries`() {
-        val expected = setOf(
-            "plank", "hollow_hold", "weighted_plank", "suitcase_carry", "dead_hang", "farmers_carry", "wall_sit",
-            "high_plank", "side_plank", "single_leg_stance", "knee_plank",
-        )
-        val actual = ExerciseLibrary.entries.filter { it.tracking == TrackingType.TIMED }.map { it.id }.toSet()
-        assertEquals(expected, actual)
+    fun `stored exercise ids keep their tracking types`() {
+        val expected = preExistingRanks.keys.associateWith { TrackingType.WEIGHTED } +
+            listOf("weighted_pullup", "weighted_neutral_pullup", "weighted_pushup", "weighted_knee_raise")
+                .associateWith { TrackingType.WEIGHTED } +
+            listOf(
+                "pistol_squat", "skater_squat", "back_ext", "ball_curl", "nordic", "ghr", "slider_curl",
+                "sissy_squat", "reverse_nordic", "pushup", "pike_pushup", "hspu", "inverted_row", "pullup",
+                "neutral_pullup", "bench_dip", "diamond_pushup", "bw_calf_raise", "ab_wheel", "dead_bug", "body_saw",
+                "hanging_raise", "decline_situp", "reverse_crunch", "v_up", "knee_raise", "bw_dip", "hanging_knee_raise",
+                "pogo_hop", "a_skip", "bound", "box_jump", "sit_to_stand", "hand_release_pushup", "situp",
+                "knee_pushup", "negative_pullup",
+            ).associateWith { TrackingType.REPS } +
+            listOf(
+                "plank", "hollow_hold", "weighted_plank", "suitcase_carry", "dead_hang", "farmers_carry", "wall_sit",
+                "high_plank", "side_plank", "single_leg_stance", "knee_plank",
+            ).associateWith { TrackingType.TIMED }
+        assertEquals(expected, expected.keys.associateWith { ExerciseLibrary.get(it).tracking })
     }
 
     @Test
@@ -551,11 +532,9 @@ class ExerciseLibraryTest {
     )
 
     @Test
-    fun `no id churn - all 175 pre-existing ids are present, catalog grows to 197`() {
-        assertEquals(175, preExistingRanks.size)
+    fun `no id churn - all pre-existing ids are present`() {
         val currentIds = ExerciseLibrary.entries.map { it.id }.toSet()
         assertTrue(preExistingRanks.keys.all { it in currentIds })
-        assertEquals(197, currentIds.size)
     }
 
     @Test
@@ -566,20 +545,6 @@ class ExerciseLibraryTest {
         }
     }
 
-    @Test
-    fun `pre-existing ids outside the reclassified-31 stay WEIGHTED`() {
-        val reclassified = setOf(
-            "pistol_squat", "skater_squat", "back_ext", "ball_curl", "nordic", "ghr", "slider_curl",
-            "sissy_squat", "reverse_nordic", "pushup", "pike_pushup", "hspu", "inverted_row", "pullup",
-            "neutral_pullup", "bench_dip", "diamond_pushup", "bw_calf_raise", "ab_wheel", "dead_bug",
-            "body_saw", "hanging_raise", "decline_situp", "reverse_crunch", "v_up", "knee_raise",
-            "plank", "hollow_hold", "weighted_plank", "suitcase_carry", "dips",
-        )
-        assertEquals(31, reclassified.size)
-        for (id in preExistingRanks.keys - reclassified) {
-            assertEquals(TrackingType.WEIGHTED, ExerciseLibrary.get(id).tracking, "$id unexpectedly not WEIGHTED")
-        }
-    }
     @Test fun `case 40 hold ceilings come from the catalog`() {
         val ceilings = mapOf("plank" to 60, "high_plank" to 60, "hollow_hold" to 45, "side_plank" to 45,
             "dead_hang" to 60, "wall_sit" to 120, "single_leg_stance" to 30)

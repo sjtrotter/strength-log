@@ -18,6 +18,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    lint {
+        ignoreTestSources = true
+    }
+
     testOptions {
         unitTests.all { it.useJUnitPlatform() }
         unitTests.isIncludeAndroidResources = true // Robolectric

@@ -70,10 +70,15 @@ android {
 
     sourceSets.getByName("test").kotlin.srcDir("../data/src/testFixtures/kotlin")
 
+    lint {
+        ignoreTestSources = true
+    }
+
     testOptions {
         val gcLogDir = layout.buildDirectory.dir("test-gc").get().asFile
         val recordStoreShots = providers.gradleProperty("storeShots").orNull == "true"
         val recordUiAudit = providers.gradleProperty("uiAudit").orNull == "true"
+        val harnessTests = providers.gradleProperty("harnessTests").orNull == "true"
         val playtestScript = providers.gradleProperty("playtest").orNull
         val playtestDir = layout.buildDirectory.dir("outputs/playtest").get().asFile
         val uiAuditDir = layout.buildDirectory.dir("outputs/ui-audit").get().asFile
@@ -103,12 +108,17 @@ android {
                 it.outputs.upToDateWhen { false }
                 it.outputs.cacheIf { false }
             } else {
-                it.exclude("**/playtest/PlaytestReplayTest.class")
+                it.exclude("cloud/trotter/log/strength/playtest/PlaytestReplayTest.class")
+                if (!harnessTests) {
+                    it.exclude("cloud/trotter/log/strength/playtest/**")
+                }
             }
             if (recordUiAudit) {
                 it.outputs.dir(uiAuditDir)
                 it.outputs.upToDateWhen { false }
                 it.outputs.cacheIf { false }
+            } else {
+                it.exclude("cloud/trotter/log/strength/audit/**")
             }
             if (recordStoreShots) {
                 // A cached test task must never stand in for a render.
@@ -117,6 +127,8 @@ android {
                 it.outputs.dir(listingImagesDir)
                 it.outputs.upToDateWhen { false }
                 it.outputs.cacheIf { false }
+            } else {
+                it.exclude("cloud/trotter/log/strength/store/**")
             }
             // A hung test fails in minutes and, on CI, names itself instead of
             // holding the job to GitHub's six-hour limit (#310).

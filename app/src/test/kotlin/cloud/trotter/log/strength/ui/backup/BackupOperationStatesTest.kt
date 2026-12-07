@@ -30,21 +30,25 @@ class BackupOperationStatesTest {
 
     private fun actions() = BackupActions({}, {}, {}, {}, {}, {}, {}, { _, _ -> }, {}, {}, {}, {})
 
-    private fun running(operation: BackupOperation, label: String, section: String) {
+    @Test fun runningOperationsShowTheirLabelsAndProgress() {
+        var operation by mutableStateOf<BackupOperation>(BackupOperation.ExportBackup)
         rule.mainClock.autoAdvance = false
         rule.setContent { AppTheme { BackupScreen(BackupUiState(operation = operation), actions()) } }
-        rule.onNode(hasScrollAction()).performScrollToNode(hasText(section))
-        rule.mainClock.advanceTimeBy(400)
-        rule.onNode(hasScrollAction()).performScrollToNode(hasText(label))
-        rule.onNodeWithText(label).assertIsDisplayed()
-        rule.onNode(SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo,
-            ProgressBarRangeInfo.Indeterminate)).assertIsDisplayed()
+        for ((next, label, section) in listOf(
+            Triple(BackupOperation.ExportBackup, "Exporting backup…", "Full backup"),
+            Triple(BackupOperation.ExportCsv, "Exporting CSV…", "CSV history"),
+            Triple(BackupOperation.Restore, "Restoring backup. Keep this screen open.", "Full backup"),
+            Triple(BackupOperation.ImportCsv, "Importing workouts…", "CSV history"),
+        )) {
+            rule.runOnIdle { operation = next }
+            rule.onNode(hasScrollAction()).performScrollToNode(hasText(section))
+            rule.mainClock.advanceTimeBy(400)
+            rule.onNode(hasScrollAction()).performScrollToNode(hasText(label))
+            rule.onNodeWithText(label).assertIsDisplayed()
+            rule.onNode(SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo,
+                ProgressBarRangeInfo.Indeterminate)).assertIsDisplayed()
+        }
     }
-
-    @Test fun exportingBackupHasItsOwnLabel() = running(BackupOperation.ExportBackup, "Exporting backup…", "Full backup")
-    @Test fun exportingCsvHasItsOwnLabel() = running(BackupOperation.ExportCsv, "Exporting CSV…", "CSV history")
-    @Test fun restoringHasItsOwnLabel() = running(BackupOperation.Restore, "Restoring backup. Keep this screen open.", "Full backup")
-    @Test fun importingCsvHasItsOwnLabel() = running(BackupOperation.ImportCsv, "Importing workouts…", "CSV history")
 
     @Test fun csvImportNeedsEveryConfirmationAndShowsTheConfirmedRow() {
         var state by mutableStateOf(BackupUiState(csvImport = CsvImportUiState.of(csvPreviewFixture())))

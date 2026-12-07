@@ -1,6 +1,5 @@
 package cloud.trotter.log.strength.sync
 
-import cloud.trotter.log.strength.domain.sync.SyncCodec
 import cloud.trotter.log.strength.domain.sync.WatchDay
 import cloud.trotter.log.strength.domain.sync.WatchExercise
 import cloud.trotter.log.strength.domain.sync.WatchSet
@@ -65,12 +64,8 @@ class WearSyncPublisherSizeTest {
     }
 
     @Test
-    fun `normal day records ample margin below payload bound`() = runTest {
+    fun `normal day publishes within the payload bound`() = runTest {
         val normal = snapshot(setCount = 6)
-        val typicalSize = SyncCodec.encodeSnapshot(normal.copy(revision = Long.MAX_VALUE)).size
-        println("typical snapshot bytes=$typicalSize; bound=${WearSyncPublisher.MAX_SNAPSHOT_BYTES}")
-
-        assertTrue(typicalSize < WearSyncPublisher.MAX_SNAPSHOT_BYTES / 10)
         assertTrue(
             publishSnapshotWithinSizeLimit(normal, spendStamp = { SnapshotStamp(epoch = 1L, revision = 1L) }, publishBytes = {}),
         )

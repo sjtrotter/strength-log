@@ -64,14 +64,12 @@ class BackupModelsTest {
     // --- CsvImportUiState: seeding + commit gate --------------------------------
 
     @Test
-    fun of_leavesEverySuggestionUnapproved() {
-        val state = CsvImportUiState.of(csvPreviewFixture())
-        assertTrue(state.approvedPatterns.isEmpty())
-        assertFalse(state.canCommit)
-    }
-
-    @Test
     fun canCommit_requiresExplicitApprovalForEveryUnmatchedName() {
+        val suggested = CsvImportUiState.of(csvPreviewFixture())
+        assertTrue(suggested.approvedPatterns.isEmpty())
+        assertFalse(suggested.canCommit)
+        assertFalse(CsvImportUiState(csvPreviewFixture(), approvedPatterns = emptyMap()).canCommit)
+
         val preview = csvPreviewFixture().copy(unmatchedNames = listOf(
             cloud.trotter.log.strength.transfer.csv.UnmatchedExerciseName("First", MovementPattern.HINGE),
             cloud.trotter.log.strength.transfer.csv.UnmatchedExerciseName("Second", MovementPattern.H_PUSH),
@@ -80,12 +78,6 @@ class BackupModelsTest {
         val oneApproved = state.copy(approvedPatterns = mapOf("First" to MovementPattern.HINGE))
         assertFalse(oneApproved.canCommit)
         assertTrue(oneApproved.copy(approvedPatterns = oneApproved.approvedPatterns + ("Second" to MovementPattern.H_PUSH)).canCommit)
-    }
-
-    @Test
-    fun canCommit_isFalse_whenAnUnmatchedNameHasNoApproval() {
-        val state = CsvImportUiState(csvPreviewFixture(), approvedPatterns = emptyMap())
-        assertFalse(state.canCommit)
     }
 
     @Test

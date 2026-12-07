@@ -154,7 +154,8 @@ class ReceiptLinesTest {
             Reason.AllMade to "ALL_MADE", Reason.EasySession to "EASY_SESSION", Reason.Streak to "STREAK",
             Reason.MaxSet to "MAX_SET", Reason.RepMiss to "REP_MISS", Reason.Stall to "STALL", Reason.EffortMiss to "EFFORT_MISS",
             Reason.Incomplete to "INCOMPLETE", Reason.AddWeight to "ADD_WEIGHT", Reason.Timed to "TIMED",
-            Reason.Measured to "MEASURED") // #642: the measured reason is archived literally
+            Reason.Measured to "MEASURED", // #642: the measured reason is archived literally
+            Reason.HoldStep to "HOLD_STEP", Reason.HoldCeiling to "HOLD_CEILING")
         pinned.forEach { (reason, code) -> assertEquals(code, ReasonCode.encode(reason)); assertEquals(reason, ReasonCode.decode(code)) }
         assertNull(ReasonCode.decode("BOGUS"))
         assertNull(ReasonCode.decode(null))
@@ -190,13 +191,6 @@ class ReceiptLinesTest {
         val line = assertNotNull(ReceiptLines.strength(out.rows, session, false, rule, WeightUnit.LB, true))
         assertEquals("Next time: 1:30", text(line))
         assertNull(ReceiptLines.why("Plank", line, WeightUnit.LB, resources))
-    }
-
-    @Test fun `hold reason codes are literal`() {
-        for ((reason, code) in listOf(Reason.HoldStep to "HOLD_STEP", Reason.HoldCeiling to "HOLD_CEILING")) {
-            assertEquals(code, ReasonCode.encode(reason))
-            assertEquals(reason, ReasonCode.decode(code))
-        }
     }
 
     @Test fun `Why names the day a follower follows and its percentage`() {

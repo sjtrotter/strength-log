@@ -42,6 +42,7 @@ class RoutineSheetTest {
         rule.runOnIdle { assertEquals(Move.LEG_SWINGS, toggled) }
         rule.onNodeWithText("10 each side", useUnmergedTree = true).assertExists()
         rule.onNodeWithText("0:30 each side", useUnmergedTree = true).assertExists()
+        rule.onNodeWithContentDescription("Timer, 5 minutes").assertIsDisplayed()
     }
 
     @Test fun `Done and Skip close the sheet`() {
@@ -76,19 +77,13 @@ class RoutineSheetTest {
         rule.runOnIdle { assertEquals(1, started) }
     }
 
-    @Test fun `idle timer exposes its total duration`() {
-        rule.setContent { AppTheme {
-            RoutineSheet(RoutineKind.WARM_UP, sheet, 0, { 0 }, {}, {}, {}, {}, {})
-        } }
-        rule.onNodeWithContentDescription("Timer, 5 minutes").assertIsDisplayed()
-    }
-
     @Test fun `running timer updates its description every second and announces whole minutes and the end`() {
         var now = 108_000L
+        var stopped = 0
         rule.mainClock.autoAdvance = false
         rule.setContent { AppTheme {
             RoutineSheet(RoutineKind.WARM_UP, sheet.copy(timerStartedAt = 0), 0, { now },
-                {}, {}, {}, {}, {})
+                {}, {}, { stopped++ }, {}, {})
         } }
         rule.mainClock.advanceTimeBy(1_000)
         fun assertTimer(time: String, description: String, announcement: String) {
@@ -100,6 +95,10 @@ class RoutineSheetTest {
             rule.onNodeWithText(description).assertDoesNotExist()
         }
         assertTimer("3:12", "3 minutes 12 seconds left", "4 minutes left")
+        rule.onNodeWithContentDescription("3 minutes 12 seconds left").assertExists()
+        rule.onNodeWithText("Stop timer").performScrollTo().performClick()
+        rule.runOnIdle { assertEquals(1, stopped) }
+        rule.onNodeWithTag("routine-timer-3:12", useUnmergedTree = true).performScrollTo()
         rule.runOnIdle { now += 1_000 }
         rule.mainClock.advanceTimeBy(1_000)
         assertTimer("3:11", "3 minutes 11 seconds left", "4 minutes left")
@@ -117,15 +116,4 @@ class RoutineSheetTest {
         assertTimer("0:00", "0 seconds left", "Time is up")
     }
 
-    @Test fun `running timer shows the remaining time and Stop callback`() {
-        var stopped = 0
-        rule.setContent { AppTheme {
-            RoutineSheet(RoutineKind.WARM_UP, sheet.copy(timerStartedAt = 0), 0, { 108_000 },
-                {}, {}, { stopped++ }, {}, {})
-        } }
-        rule.onNodeWithTag("routine-timer-3:12", useUnmergedTree = true).assertIsDisplayed()
-        rule.onNodeWithContentDescription("3 minutes 12 seconds left").assertExists()
-        rule.onNodeWithText("Stop timer").performScrollTo().performClick()
-        rule.runOnIdle { assertEquals(1, stopped) }
-    }
 }

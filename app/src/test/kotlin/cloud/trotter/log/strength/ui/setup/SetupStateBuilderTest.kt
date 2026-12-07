@@ -11,28 +11,13 @@ import kotlin.test.assertEquals
 /** Bodyweight conversion and rest preferences delegate to their domain rules. */
 class SetupStateBuilderTest {
 
-    // --- unit-toggle display conversion delegates to :domain WeightUnit ------
-
     @Test
-    fun bodyweightDisplay_delegates_to_WeightUnit_conversion() {
+    fun bodyweightConversions_delegate_to_WeightUnit() {
         assertEquals(220.0, SetupStateBuilder.bodyweightDisplay(220.0, WeightUnit.LB))
         assertEquals(99.8, SetupStateBuilder.bodyweightDisplay(220.0, WeightUnit.KG))
-    }
-
-    @Test
-    fun bodyweightLb_round_trips_through_WeightUnit_conversion() {
         assertEquals(220.0, SetupStateBuilder.bodyweightLb(220.0, WeightUnit.LB))
         val kgDisplay = WeightUnit.KG.fromLb(220.0)
         assertEquals(220.0, SetupStateBuilder.bodyweightLb(kgDisplay, WeightUnit.KG))
-    }
-
-    // --- buildUiState wires everything together -------------------------------
-
-    @Test
-    fun buildUiState_assembles_app_preferences() {
-        val state = SetupStateBuilder.buildUiState(WeightUnit.LB)
-
-        assertEquals(WeightUnit.LB, state.unit)
     }
 
     // --- rest-timer editor state mapping (watch W2c) --------------------------
@@ -85,6 +70,7 @@ class SetupStateBuilderTest {
     fun buildUiState_defaults_restSettings_to_enabled_with_no_overrides() {
         val state = SetupStateBuilder.buildUiState(WeightUnit.LB)
 
+        assertEquals(WeightUnit.LB, state.unit)
         assertEquals(true, state.restTimerEnabled)
         RestCategory.entries.forEach { category ->
             assertEquals(RestPolicy.defaultSeconds(category), state.restCategories.first { it.category == category }.seconds)

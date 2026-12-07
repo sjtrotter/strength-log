@@ -45,6 +45,54 @@ class WatchSnapshotTest {
     )
 
     @Test
+    fun `authored timed and cycle snapshots round-trip their original fields`() {
+        val authored = sample.copy(day = sample.day.copy(exercises = listOf(
+            sample.day.exercises.first().copy(
+                goal = 0.0, goalLabel = "2:00 · aim 40", tracking = "reps",
+                targetDetail = "Each side · Red band", repWindowSeconds = 120, repAim = 40, prescribed = true,
+            ),
+        )))
+        val timed = WatchSnapshot(
+            revision = 9L, suggestedDayId = "A", unit = "lb",
+            day = WatchDay("A", "Core", 0, listOf(
+                WatchExercise(
+                    programExerciseId = 3L, slot = "main", name = "Weighted Plank", goal = 25.0,
+                    perHand = false, supersetPartnerName = null,
+                    sets = listOf(WatchSet(25.0, 0, "WORK", done = false, seconds = 45)),
+                    ssSets = emptyList(), goalLabel = "45s +25", tracking = "timed",
+                ),
+            )),
+        )
+        val withCycle = sample.copy(cycle = listOf(
+            WatchCycleDay("A", "Day A — Squat Focus", listOf(WatchCycleExercise("Squat", 6))),
+            WatchCycleDay("B", "Day B — Hinge", listOf(WatchCycleExercise("Deadlift", 4))),
+        ))
+        val cases = listOf<Pair<WatchSnapshot, (WatchSnapshot) -> Unit>>(
+            authored to { decoded ->
+                val exercise = decoded.day.exercises.single()
+                assertEquals(120, exercise.repWindowSeconds)
+                assertEquals(40, exercise.repAim)
+            },
+            timed to { decoded ->
+                val exercise = decoded.day.exercises.single()
+                assertEquals("timed", exercise.tracking)
+                assertEquals(45, exercise.sets.single().seconds)
+                assertEquals("45s +25", exercise.goalLabel)
+            },
+            withCycle to { decoded ->
+                assertEquals(listOf("A", "B"), decoded.cycle.map { it.dayId })
+                assertEquals(6, decoded.cycle.first().exercises.single().setCount)
+            },
+        )
+        for ((source, assertFields) in cases) {
+            val decoded = SyncCodec.decodeSnapshot(SyncCodec.encodeSnapshot(source))
+            assertEquals(source, decoded)
+            assertEquals(1, decoded.schemaVersion)
+            assertFields(decoded)
+        }
+    }
+
+    @Test
     fun `released snapshots decode with all additive defaults`() {
         val payloads = listOf(
             """{"schemaVersion":1,"revision":2,"suggestedDayId":"A","unit":"lb","day":{"dayId":"A","title":"A","accentIndex":0,"exercises":[]}}""",

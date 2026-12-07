@@ -73,14 +73,15 @@ class BackupV12Test {
         val cases = listOf(
             session.copy(completedAt = 21_000, seconds = 20, stepsCompleted = 0,
                 sets = listOf(sets.first().copy(elapsedSeconds = 20))),
+            // Millisecond timestamps remain ordered even when elapsed whole seconds is zero.
             session.copy(completedAt = 1_001, seconds = 0, stepsCompleted = 0,
                 sets = listOf(sets.first().copy(elapsedSeconds = 0, metres = null, distanceSource = null))),
         )
         for (source in cases) {
             val snapshot = decode(document(source)).toSnapshot()
-            assertEquals(source.seconds, snapshot.cardioSessions.single().seconds)
-            assertEquals(source.seconds, snapshot.cardioSetResults.single().elapsedSeconds)
-            assertEquals(CardioSetStatus.SHORTENED, snapshot.cardioSetResults.single().toDomain().status)
+            assertEquals(source.seconds, snapshot.cardioSessions.single().seconds, "${source.seconds}s")
+            assertEquals(source.seconds, snapshot.cardioSetResults.single().elapsedSeconds, "${source.seconds}s")
+            assertEquals(CardioSetStatus.SHORTENED, snapshot.cardioSetResults.single().toDomain().status, "${source.seconds}s")
         }
     }
 

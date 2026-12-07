@@ -91,6 +91,8 @@ class ExerciseLibraryTest {
     @Test
     fun `stored exercise ids keep their tracking types`() {
         val expected = preExistingRanks.keys.associateWith { TrackingType.WEIGHTED } +
+            listOf("weighted_pullup", "weighted_neutral_pullup", "weighted_pushup", "weighted_knee_raise")
+                .associateWith { TrackingType.WEIGHTED } +
             listOf(
                 "pistol_squat", "skater_squat", "back_ext", "ball_curl", "nordic", "ghr", "slider_curl",
                 "sissy_squat", "reverse_nordic", "pushup", "pike_pushup", "hspu", "inverted_row", "pullup",

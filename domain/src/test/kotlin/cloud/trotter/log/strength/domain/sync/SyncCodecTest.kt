@@ -130,7 +130,12 @@ class SyncCodecTest {
             plain.copy(seconds = 60),
         )
         for (source in cases) {
-            assertEquals(source, SyncCodec.decodeDelta(SyncCodec.encodeDelta(source)))
+            val decoded = SyncCodec.decodeDelta(SyncCodec.encodeDelta(source))
+            assertEquals(source, decoded)
+            if (source.slot == "ss" || source == plain || source.seconds == 60) {
+                assertNull(decoded.weightLb)
+                assertNull(decoded.reps)
+            }
         }
     }
 

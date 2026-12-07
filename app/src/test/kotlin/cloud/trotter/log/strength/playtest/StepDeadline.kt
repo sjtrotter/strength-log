@@ -6,7 +6,7 @@ import androidx.test.espresso.IdlingPolicies
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
-/** One monotonic, real-time budget shared by lookup, action, settling, and capture. */
+/** One monotonic, real-time budget for an action and settling, or for a capture. */
 internal class StepDeadline(
     private val timeoutMs: Long,
     index: Int? = null,

@@ -13,7 +13,8 @@ on:
         required: false
         type: string
         default: '0'
-  # Harness changes replay every pilot; app and build changes replay core pilots; harness self-tests run here.
+  # Harness changes replay every pilot; app and build changes replay the core pilots.
+  # Every PR that replays pilots also runs the harness self-tests, which drive real app code.
   pull_request:
     paths:
       - 'app/src/main/**'
@@ -23,6 +24,7 @@ on:
       - 'gradle/libs.versions.toml'
       - 'app/build.gradle.kts'
       - 'app/src/test/kotlin/cloud/trotter/log/strength/playtest/**'
+      - 'app/src/test/kotlin/cloud/trotter/log/strength/audit/UiAudit.kt'
       - 'playtest/pilot/**'
       - 'scripts/**'
       - '.github/workflows/playtest.yml'
@@ -57,14 +59,12 @@ jobs:
             scripts=$(jq -nc --arg s "$SCRIPT" '[$s]')
           else
             files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" -q '.[].filename')
-            if grep -qE '^(app/src/test/kotlin/cloud/trotter/log/strength/playtest/|playtest/pilot/|\.github/workflows/playtest\.yml$)' <<<"$files"; then
+            if grep -qE '^(app/src/test/kotlin/cloud/trotter/log/strength/playtest/|app/src/test/kotlin/cloud/trotter/log/strength/audit/UiAudit\.kt$|playtest/pilot/|\.github/workflows/playtest\.yml$)' <<<"$files"; then
               scripts=$all
               harness=true
-            elif grep -qE '^(gradle/libs\.versions\.toml$|app/build\.gradle\.kts$)' <<<"$files"; then
+            elif grep -qE '^(app/src/main/|data/src/main/|domain/src/main/|transfer/src/main/|gradle/libs\.versions\.toml$|app/build\.gradle\.kts$)' <<<"$files"; then
               scripts=$core
               harness=true
-            elif grep -qE '^(app/src/main/|data/src/main/|domain/src/main/|transfer/src/main/)' <<<"$files"; then
-              scripts=$core
             else
               scripts='[]'
             fi

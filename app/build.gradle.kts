@@ -101,7 +101,6 @@ android {
             it.systemProperty("roborazzi.test.record", (recordStoreShots || recordUiAudit || playtestScript != null).toString())
             // A stall uploads this GC log with the test reports (#607).
             it.maxHeapSize = "3g"
-            it.maxParallelForks = 2
             // An exhausted heap fails the task at once with its error instead of stalling into the job timeout.
             it.jvmArgs("-XX:+ExitOnOutOfMemoryError")
             if (playtestScript != null) {

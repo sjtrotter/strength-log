@@ -140,18 +140,24 @@
       }
     },
     {
-      "type": {
-        "tag": "workout-cardio-distance",
-        "value": "3.1"
-      }
-    },
-    {
       "advance": "25m"
     },
     {
       "tap": {
         "text": "Stop",
         "tag": "workout-action-tonal"
+      }
+    },
+    {
+      "type": {
+        "text": "Distance (mi)",
+        "value": "3.1"
+      }
+    },
+    {
+      "tap": {
+        "text": "Save distance",
+        "role": "Button"
       }
     },
     {

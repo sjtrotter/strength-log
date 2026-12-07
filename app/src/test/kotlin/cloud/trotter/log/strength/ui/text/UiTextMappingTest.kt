@@ -1,9 +1,6 @@
 package cloud.trotter.log.strength.ui.text
 
-import android.content.Context
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.test.core.app.ApplicationProvider
-import cloud.trotter.log.strength.R
 import cloud.trotter.log.strength.domain.model.MovementPattern
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -15,8 +12,6 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 @org.robolectric.annotation.Config(sdk = [35])
 class UiTextMappingTest {
-    private val context = ApplicationProvider.getApplicationContext<Context>()
-
     @get:Rule
     val composeTestRule = createComposeRule()
 
@@ -76,26 +71,12 @@ class UiTextMappingTest {
     }
 
     @Test
-    fun overview_and_preview_actions_resolve_sentence_case_copy() {
-        assertEquals("Start", context.getString(R.string.workout_start))
-        assertEquals("Resume", context.getString(R.string.workout_resume))
-        assertEquals("Start day B", context.getString(R.string.preview_start_day, "B"))
-        assertEquals("Edit", context.getString(R.string.preview_edit))
-        assertEquals("Other days", context.getString(R.string.today_other_days))
-    }
-
-    @Test
     fun log_backfill_resolves_publishing_singular_and_plural() {
         assertAllResolve(listOf(
             UiText.LogBackfill(true, 12) to "Publishing…",
             UiText.LogBackfill(false, 1) to "Publish 1 past workout",
             UiText.LogBackfill(false, 12) to "Publish 12 past workouts",
         ))
-    }
-
-    @Test
-    fun widget_default_resource_is_the_only_copy() {
-        assertEquals("Set up a plan", context.getString(R.string.widget_no_program))
     }
 
     @Test

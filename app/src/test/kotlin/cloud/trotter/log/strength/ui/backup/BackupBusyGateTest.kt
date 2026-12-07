@@ -90,20 +90,6 @@ class BackupBusyGateTest {
     }
 
     @Test
-    fun idleScreenOffersExportBackupAndAllThreeSecondaryActions() {
-        setContent(BackupUiState())
-
-        // M3 button colors are not exposed in semantics. Keep the four
-        // operations reachable without introducing test-only UI properties.
-        listOf("Export backup", "Restore from backup", "Export CSV", "Import CSV").forEach { label ->
-            composeTestRule.onNode(hasScrollAction()).performScrollToNode(hasText(label))
-            composeTestRule.onNodeWithText(label)
-                .assertIsDisplayed()
-                .assertHasClickAction()
-        }
-    }
-
-    @Test
     fun theBackChevronIsDeadWhileARestoreIsInFlight() {
         setContent(BackupUiState(operation = BackupOperation.Restore, restoreInFlight = true))
 
@@ -128,6 +114,10 @@ class BackupBusyGateTest {
         val fallback = registerFallback()
         setContent(BackupUiState())
 
+        listOf("Export backup", "Restore from backup", "Export CSV", "Import CSV").forEach { label ->
+            composeTestRule.onNode(hasScrollAction()).performScrollToNode(hasText(label))
+            composeTestRule.onNodeWithText(label).assertIsDisplayed().assertHasClickAction()
+        }
         pressSystemBack()
 
         assertEquals("nothing is running, so back belongs to the app again", 1, fallback.fired)

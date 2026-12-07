@@ -393,12 +393,6 @@ class DayEditSheetTest {
     }
 
     @Test
-    fun generatedDayOffersAddCardio() {
-        show(edit = false)
-        composeTestRule.onNodeWithText("Add cardio").assertExists()
-    }
-
-    @Test
     fun generatedDayOffersEditAndRemoveCardio() {
         var removals = 0
         show(edit = false, hasCardio = true, onRemoveCardio = { removals++ })
@@ -432,12 +426,6 @@ class DayEditSheetTest {
     }
 
     @Test
-    fun authoredDayHidesResetToTemplate() {
-        show(edit = false)
-        composeTestRule.onNodeWithText("Reset day to plan").assertDoesNotExist()
-    }
-
-    @Test
     fun generatedDayKeepsResetToTemplate() {
         show(canResetToTemplate = true, edit = false)
         composeTestRule.onNodeWithContentDescription("More").performClick()
@@ -449,15 +437,6 @@ class DayEditSheetTest {
         show(prescription = Prescription(PrescribedTarget.Reps(12)), partnerExerciseId = "pushup")
         composeTestRule.onNodeWithText("Swap superset partner").assertExists()
         composeTestRule.onNodeWithText("Remove superset").assertExists()
-    }
-
-    @Test
-    fun generatedSlotOffersAddSuperset() {
-        show()
-        composeTestRule.onNodeWithText("Prescription").assertExists()
-        composeTestRule.onNodeWithText("Move up").assertExists()
-        composeTestRule.onNodeWithText("Move down").assertExists()
-        composeTestRule.onNodeWithText("Add superset").assertExists()
     }
 
     @Test
@@ -476,6 +455,10 @@ class DayEditSheetTest {
     @Test
     fun unprescribedSlotOffersAutomaticAndAskWithoutPlanOrReset() {
         show()
+        composeTestRule.onNodeWithText("Prescription").assertExists()
+        composeTestRule.onNodeWithText("Move up").assertExists()
+        composeTestRule.onNodeWithText("Move down").assertExists()
+        composeTestRule.onNodeWithText("Add superset").assertExists()
         composeTestRule.onNodeWithText("Ask").assertIsSelected()
         composeTestRule.onNodeWithText("Automatic").assertExists()
         composeTestRule.onNodeWithText("Finish offers changes").assertExists()
@@ -536,6 +519,8 @@ class DayEditSheetTest {
     @Test
     fun lastLiftCannotBeRemovedAndExplainsWhy() {
         show(edit = false)
+        composeTestRule.onNodeWithText("Add cardio").assertExists()
+        composeTestRule.onNodeWithText("Reset day to plan").assertDoesNotExist()
         composeTestRule.onNodeWithContentDescription("More options for Plank").performClick()
         composeTestRule.onNodeWithText("Remove").assertIsNotEnabled()
         composeTestRule.onNodeWithText("A day keeps at least one lift").assertExists()

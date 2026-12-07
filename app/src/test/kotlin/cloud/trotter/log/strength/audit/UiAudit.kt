@@ -145,8 +145,8 @@ private fun String.jsonString(): String = buildString {
 
 /** JUnit creates a fresh rule and composition for each independently selectable shot. */
 abstract class UiAuditTest {
-    @get:Rule val requestedWindowSize = RequestedWindowSizeRule()
-    @get:Rule val rule = createComposeRule()
+    @get:Rule(order = 0) val requestedWindowSize = RequestedWindowSizeRule()
+    @get:Rule(order = 1) val rule = createComposeRule()
     private lateinit var originalLocale: Locale
     private lateinit var originalTimeZone: TimeZone
 

@@ -34,8 +34,8 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w411dp-h891dp")
 class CardioEntrySheetTest {
-    @get:Rule val requestedWindowSize = RequestedWindowSizeRule()
-    @get:Rule val rule = createComposeRule()
+    @get:Rule(order = 0) val requestedWindowSize = RequestedWindowSizeRule()
+    @get:Rule(order = 1) val rule = createComposeRule()
 
     private fun endError(end: Long): String = "Ends at " + Instant.ofEpochMilli(end).atZone(ZoneId.systemDefault())
         .format(DateTimeFormatter.ofPattern("HH:mm", Locale.US)) + ", after now"

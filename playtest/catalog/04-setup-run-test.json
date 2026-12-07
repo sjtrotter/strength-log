@@ -8,16 +8,6 @@
   },
   "steps": [
     {
-      "tap": {
-        "text": "Run"
-      }
-    },
-    {
-      "tap": {
-        "text": "Next"
-      }
-    },
-    {
       "scrollTo": {
         "text": "Fitness test"
       }
@@ -26,6 +16,49 @@
       "tap": {
         "text": "Fitness test"
       }
+    },
+    {
+      "tap": {
+        "text": "Next"
+      }
+    },
+    {
+      "expect": {
+        "text": "Your test"
+      }
+    },
+    {
+      "checkpoint": "Setup · Your test, fitness tests"
+    },
+    {
+      "tap": {
+        "text": "Add an event"
+      }
+    },
+    {
+      "tap": {
+        "text": "Cardio"
+      }
+    },
+    {
+      "tap": {
+        "text": "1.5-mile run"
+      }
+    },
+    {
+      "type": {
+        "text": "Required time",
+        "value": "12:59",
+        "ime": "done"
+      }
+    },
+    {
+      "expect": {
+        "text": "12:59"
+      }
+    },
+    {
+      "checkpoint": "Setup · Your test, 1.5-mile target"
     },
     {
       "tap": {
@@ -50,44 +83,6 @@
     {
       "tap": {
         "text": "Next"
-      }
-    },
-    {
-      "expect": {
-        "text": "Your event"
-      }
-    },
-    {
-      "checkpoint": "Setup · Your event, fitness tests"
-    },
-    {
-      "tap": {
-        "text": "1.5-mile run"
-      }
-    },
-    {
-      "type": {
-        "text": "Target time",
-        "value": "12:59",
-        "ime": "done"
-      }
-    },
-    {
-      "expect": {
-        "text": "12:59"
-      }
-    },
-    {
-      "checkpoint": "Setup · Your event, 1.5-mile target"
-    },
-    {
-      "tap": {
-        "text": "Next"
-      }
-    },
-    {
-      "expect": {
-        "text": "Where you are"
       }
     },
     {
@@ -120,7 +115,7 @@
     },
     {
       "expect": {
-        "text": "Up next"
+        "text": "Start day A"
       }
     },
     {

@@ -28,6 +28,9 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.scrollBy
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteractionCollection
+import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -74,9 +77,9 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ReplaySafetyTest {
     private lateinit var crashes: AppCrashes
-    @get:Rule val compose = createComposeRule(effectContext = CoroutineExceptionHandler { _, error -> crashes.record(error) })
-    @get:Rule val requestedWindowSize = RequestedWindowSizeRule { it.methodName == "consecutiveBacksWaitForSheetWindowRemovalBeforeLeavingTheScreen" }
-    @get:Rule val temporary = TemporaryFolder()
+    @get:Rule(order = 1) val compose = createComposeRule(effectContext = CoroutineExceptionHandler { _, error -> crashes.record(error) })
+    @get:Rule(order = 0) val requestedWindowSize = RequestedWindowSizeRule { it.methodName == "consecutiveBacksWaitForSheetWindowRemovalBeforeLeavingTheScreen" }
+    @get:Rule(order = 2) val temporary = TemporaryFolder()
 
     @Test fun enabledSelectorFollowsTheMaterialButtonGate() {
         val enabled = mutableStateOf(false)
@@ -140,17 +143,104 @@ class ReplaySafetyTest {
         val selector = requireNotNull(Step.parse(Json.parseToJsonElement(
             """{"scrollTo":{"text":"Missing"}}""",
         )).selector)
+        val wait = TimeoutException("Compose wait crossed the deadline")
         val error = assertFailsWith<PlaytestError> {
             deadline.run(compose) {
                 Selectors(compose, compose.density.density).await(selector, deadline, search = {
+                    nanos.set(59_500_000_000L)
                     deadline.call {
                         nanos.set(60_000_000_000L)
-                        throw TimeoutException("Compose wait crossed the deadline")
+                        throw wait
                     }
                 })
             }
         }
         assertEquals("not-found", error.kind)
+        assertEquals("timeout", error.suppressed.single().playtestError().kind)
+        assertSame(wait, error.suppressed.single().cause)
+    }
+
+    @Test fun missingSelectionAllowsForEspressoAndComposeClockRounding() {
+        compose.setContent { AppTheme { Text("Stable screen") } }
+        val nanos = AtomicLong()
+        val deadline = StepDeadline(60_000, nanoTime = nanos::get)
+        val selector = requireNotNull(Step.parse(Json.parseToJsonElement(
+            """{"scrollTo":{"text":"Missing"}}""",
+        )).selector)
+        val error = assertFailsWith<PlaytestError> {
+            deadline.run(compose) {
+                Selectors(compose, compose.density.density).await(selector, deadline, search = {
+                    nanos.set(59_500_000_000L)
+                    deadline.call {
+                        nanos.set(59_995_500_000L)
+                        throw TimeoutException("Compose's millisecond clock expired early")
+                    }
+                })
+            }
+        }
+        assertEquals("not-found", error.kind)
+        assertEquals("timeout", error.suppressed.single().playtestError().kind)
+    }
+
+    @Test fun selectionStallAfterAnEvaluatedMissStaysTimeout() {
+        compose.setContent { AppTheme { Text("Stable screen") } }
+        val selector = requireNotNull(Step.parse(Json.parseToJsonElement(
+            """{"scrollTo":{"text":"Missing"}}""",
+        )).selector)
+        for (budgetMs in listOf(1_000L, 5_000L)) {
+            val nanos = AtomicLong()
+            val deadline = StepDeadline(60_000, nanoTime = nanos::get)
+            val wait = TimeoutException("Compose never idled")
+            var evaluatedMiss = false
+            val error = assertFailsWith<PlaytestError> {
+                deadline.run(compose) {
+                    Selectors(compose, compose.density.density).await(selector, deadline, search = {
+                        evaluatedMiss = true
+                        nanos.set((60_000 - budgetMs) * 1_000_000)
+                        deadline.call {
+                            nanos.set(60_000_000_000L)
+                            throw wait
+                        }
+                    })
+                }
+            }
+            assertTrue(evaluatedMiss)
+            assertEquals("timeout", error.kind)
+            assertSame(wait, error.cause)
+        }
+    }
+
+    @Test fun firstFetchWithoutAnEvaluatedMissStaysTimeout() {
+        compose.setContent { AppTheme { Text("Stable screen") } }
+        val nanos = AtomicLong()
+        val deadline = StepDeadline(60_000, nanoTime = nanos::get)
+        val wait = TimeoutException("First fetch never idled")
+        var fetched = false
+        val stalled = object : ComposeTestRule by compose {
+            override fun onAllNodes(
+                matcher: SemanticsMatcher,
+                useUnmergedTree: Boolean,
+            ): SemanticsNodeInteractionCollection {
+                if (matcher.description == "all nodes") {
+                    fetched = true
+                    nanos.set(60_000_000_000L)
+                    throw wait
+                }
+                return compose.onAllNodes(matcher, useUnmergedTree)
+            }
+        }
+        val selector = requireNotNull(Step.parse(Json.parseToJsonElement(
+            """{"tap":{"text":"Missing"},"optional":true}""",
+        )).selector)
+        val error = assertFailsWith<PlaytestError> {
+            deadline.run(compose) {
+                nanos.set(59_500_000_000L)
+                Selectors(stalled, compose.density.density).await(selector, deadline)
+            }
+        }
+        assertTrue(fetched)
+        assertEquals("timeout", error.kind)
+        assertSame(wait, error.cause)
     }
 
     @Test fun missingSelectionKeepsNotFoundWhenLessThanAMillisecondRemains() {

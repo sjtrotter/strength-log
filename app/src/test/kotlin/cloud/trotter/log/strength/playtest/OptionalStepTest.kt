@@ -49,7 +49,11 @@ class OptionalStepTest {
             runCapturedStep(index, script.steps[index], artifacts, captures, log = { ok, skipped ->
                 assertTrue(ok)
                 assertEquals(kind, skipped)
-            }) { throw PlaytestError(kind, "Selection failed") }
+            }) {
+                throw PlaytestError(kind, "Selection failed").apply {
+                    addSuppressed(PlaytestError("timeout", "Selection wait expired"))
+                }
+            }
             val listing = File(artifacts.directory, "steps/%03d-SKIPPED-tap-missing.screen.txt".format(index))
             assertEquals("## Step $index skipped ($kind): tap \"Missing\"", listing.readLines().first())
         }
@@ -190,7 +194,9 @@ class OptionalStepTest {
                             captured = true
                             if (pending) crashes.record(crash) else throw crash
                         }
-                        throw PlaytestError("not-found", "Selection missing")
+                        throw PlaytestError("not-found", "Selection missing").apply {
+                            addSuppressed(PlaytestError("timeout", "Selection wait expired"))
+                        }
                     }
                 }
             }

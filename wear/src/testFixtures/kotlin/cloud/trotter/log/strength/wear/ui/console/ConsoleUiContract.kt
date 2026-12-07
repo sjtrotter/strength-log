@@ -69,6 +69,7 @@ abstract class ConsoleUiContract {
 
     @Before fun requestedWindowSize() {
         previousWindowSize = System.getProperty("robolectric.windowManager.useRequestedSize")
+        // Match the configured round window.
         System.setProperty("robolectric.windowManager.useRequestedSize", "true")
     }
 

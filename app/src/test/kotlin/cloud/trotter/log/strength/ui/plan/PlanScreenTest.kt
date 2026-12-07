@@ -143,8 +143,8 @@ class PlanScreenTest {
         rule.onNodeWithText("Predicted 52:07 from 5 km in 25:00").assertIsDisplayed()
     }
 
-    @get:Rule val requestedWindowSize = RequestedWindowSizeRule()
-    @get:Rule val rule = createComposeRule()
+    @get:Rule(order = 0) val requestedWindowSize = RequestedWindowSizeRule()
+    @get:Rule(order = 1) val rule = createComposeRule()
 
     private fun actions() = PlanActions(onOpenDay = {}, onOpenPlans = {}, onSetUpProgram = {})
 

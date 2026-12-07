@@ -61,8 +61,8 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w411dp-h891dp")
 class PlanCardioGoalScreenTest {
-    @get:Rule val requestedWindowSize = RequestedWindowSizeRule()
-    @get:Rule val rule = createComposeRule()
+    @get:Rule(order = 0) val requestedWindowSize = RequestedWindowSizeRule()
+    @get:Rule(order = 1) val rule = createComposeRule()
     private val timed = PlanGoal.Timed(CardioActivity.ROAD_RUN, 3219, 960)
     private fun actions() = PlanActions(onOpenDay = {}, onOpenPlans = {}, onSetUpProgram = {})
 

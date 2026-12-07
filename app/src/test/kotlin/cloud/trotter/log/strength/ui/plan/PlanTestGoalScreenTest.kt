@@ -35,8 +35,8 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w411dp-h1200dp")
 class PlanTestGoalScreenTest {
-    @get:Rule val requestedWindowSize = RequestedWindowSizeRule()
-    @get:Rule val rule = createComposeRule()
+    @get:Rule(order = 0) val requestedWindowSize = RequestedWindowSizeRule()
+    @get:Rule(order = 1) val rule = createComposeRule()
     private fun actions() = PlanActions({}, {}, {})
     private val draft = TestGoalDraft(mapOf("aft_hrp" to "40", "aft_plank" to "3:40"))
 

@@ -14,6 +14,7 @@ internal class StepDeadline(
     private val nanoTime: () -> Long = System::nanoTime,
 ) : IdlingResource {
     private val started = nanoTime()
+    private var waitBudgetMs = Long.MAX_VALUE
     private val remainingNanos: Long get() = timeoutMs * 1_000_000 - (nanoTime() - started)
     val expired: Boolean get() = remainingNanos <= 0
 
@@ -102,6 +103,7 @@ internal class StepDeadline(
         // Robolectric's Compose idling strategy reads Espresso's master policy.
         // Refresh both policies before each call, rather than giving each fetch a new budget.
         val millis = remainingNanos / 1_000_000
+        waitBudgetMs = millis
         if (millis < 1) throw timeout()
         IdlingPolicies.setMasterPolicyTimeout(millis, TimeUnit.MILLISECONDS)
         IdlingPolicies.setIdlingResourceTimeout(millis, TimeUnit.MILLISECONDS)
@@ -118,9 +120,12 @@ internal class StepDeadline(
     fun <T> selecting(failure: () -> PlaytestError?, block: () -> T): T = try {
         block()
     } catch (error: PlaytestError) {
-        // Espresso budgets use whole milliseconds; lookup owns exhaustion until a target is resolved.
-        if (error.kind == "timeout" && remainingNanos < 1_000_000) {
-            failure()?.let { throw it }
+        // Allow for Espresso's whole milliseconds and Compose's currentTimeMillis expiry check.
+        if (error.kind == "timeout" && remainingNanos < 5_000_000 && waitBudgetMs < SELECTION_STALL_MS) {
+            failure()?.let {
+                it.addSuppressed(error)
+                throw it
+            }
         }
         throw error
     }
@@ -154,3 +159,6 @@ internal fun Throwable.isWaitTimeout(): Boolean = generateSequence(this) { it.ca
 /** The watchdog only catches a step that cannot return. A slow but progressing slice of an
  *  advance can overrun the deadline by seconds, so the grace is generous. */
 private const val HANG_GRACE_MS = 30_000L
+
+// A wait given at least a second without idling is a stall, even during selection.
+private const val SELECTION_STALL_MS = 1_000L

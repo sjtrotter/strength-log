@@ -40,8 +40,8 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w360dp-h720dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ScreenListingTest {
-    @get:Rule val requestedWindowSize = RequestedWindowSizeRule { it.methodName == "dialogLayerComesBeforeTheScreen" }
-    @get:Rule val compose = createComposeRule()
+    @get:Rule(order = 0) val requestedWindowSize = RequestedWindowSizeRule { it.methodName == "dialogLayerComesBeforeTheScreen" }
+    @get:Rule(order = 1) val compose = createComposeRule()
 
     @Test fun listsControlsInReadingOrderWithKindsAndFlags() {
         compose.setContent {

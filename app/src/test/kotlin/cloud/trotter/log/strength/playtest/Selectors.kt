@@ -46,10 +46,7 @@ internal class Selectors(private val nodes: ComposeTestRule, private val density
         search: (() -> Boolean)? = null,
         scope: SemanticsMatcher? = null,
     ): Target? {
-        var lastFailure: PlaytestError? = PlaytestError(
-            if (absent) "ambiguous" else "not-found",
-            "No resolved selection for ${selector.json}",
-        )
+        var lastFailure: PlaytestError? = null
         return deadline.selecting({ lastFailure }) {
             awaitSelection(selector, deadline, typing, absent, requireEnabled, requireVisible, search, scope) {
                 lastFailure = it
@@ -115,11 +112,11 @@ internal class Selectors(private val nodes: ComposeTestRule, private val density
             }
             failed(failure)
             if (hidden && hiddenFrames > SETTLE_FRAMES) throw failure
-            if (!present && !absent && search?.invoke() == true) {
+            val foundBySearch = !present && !absent && search?.invoke() == true
+            if (foundBySearch) {
                 failed(null)
-                continue
             }
-            if (!deadline.pause(nodes)) throw failure
+            if (!deadline.pause(nodes)) throw if (foundBySearch) deadline.timeout() else failure
         }
     }
 

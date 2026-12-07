@@ -344,9 +344,7 @@ internal class ReplayActions(private val compose: ComposeTestRule, private val s
     }
 
     fun scrollTo(selector: Selector, deadline: StepDeadline) {
-        val scope = deadline.selecting({ PlaytestError("not-found", "No match for ${selector.json}") }) {
-            topmostWindow(deadline)
-        }
+        val scope = topmostWindow(deadline)
         val target = requireNotNull(selectors.await(selector, deadline, search = { searchLazy(selector, scope, deadline) }, scope = scope))
         enabled(target.node)
         requireAction(target.node.scrollContainer() != null, "not-scrollable", "Node has no scrollable ancestor")

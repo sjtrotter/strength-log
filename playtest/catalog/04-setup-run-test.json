@@ -86,6 +86,11 @@
       }
     },
     {
+      "expect": {
+        "text": "Where you are"
+      }
+    },
+    {
       "checkpoint": "Setup · Where you are, fitness test"
     },
     {

@@ -160,6 +160,55 @@ class ReplaySafetyTest {
         assertSame(wait, error.suppressed.single().cause)
     }
 
+    @Test fun missingSelectionKeepsNotFoundWhenAnOperationReturnsPastTheDeadline() {
+        compose.setContent { AppTheme { Text("Stable screen") } }
+        val selector = requireNotNull(Step.parse(Json.parseToJsonElement(
+            """{"scrollTo":{"text":"Missing"}}""",
+        )).selector)
+        for (budgetMs in listOf(1_000L, 1_500L, 5_000L)) {
+            val nanos = AtomicLong()
+            val deadline = StepDeadline(60_000, nanoTime = nanos::get)
+            var returned = false
+            val error = assertFailsWith<PlaytestError> {
+                deadline.run(compose) {
+                    Selectors(compose, compose.density.density).await(selector, deadline, search = {
+                        nanos.set((60_000 - budgetMs) * 1_000_000)
+                        deadline.call {
+                            nanos.set(60_001_000_000L)
+                            returned = true
+                            false
+                        }
+                    })
+                }
+            }
+            assertTrue(returned)
+            assertEquals("not-found", error.kind)
+            assertEquals("timeout", error.suppressed.single().playtestError().kind)
+        }
+    }
+
+    @Test fun causeLessTimeoutDuringAnUnfinishedOperationDoesNotCountAsAReturn() {
+        compose.setContent { AppTheme { Text("Stable screen") } }
+        val nanos = AtomicLong()
+        val deadline = StepDeadline(60_000, nanoTime = nanos::get)
+        val selector = requireNotNull(Step.parse(Json.parseToJsonElement(
+            """{"scrollTo":{"text":"Missing"}}""",
+        )).selector)
+        val timeout = deadline.timeout()
+        val error = assertFailsWith<PlaytestError> {
+            deadline.run(compose) {
+                Selectors(compose, compose.density.density).await(selector, deadline, search = {
+                    nanos.set(58_500_000_000L)
+                    deadline.call {
+                        nanos.set(60_001_000_000L)
+                        throw timeout
+                    }
+                })
+            }
+        }
+        assertSame(timeout, error)
+    }
+
     @Test fun missingSelectionAllowsForEspressoAndComposeClockRounding() {
         compose.setContent { AppTheme { Text("Stable screen") } }
         val nanos = AtomicLong()
@@ -207,6 +256,23 @@ class ReplaySafetyTest {
             assertTrue(evaluatedMiss)
             assertEquals("timeout", error.kind)
             assertSame(wait, error.cause)
+        }
+    }
+
+    @Test fun nestedDeadlineCallsPreserveClassifiedErrorsWithWaitTimeoutCauses() {
+        for (kind in listOf("timeout", "app-crash", "not-found")) {
+            val nanos = AtomicLong()
+            val deadline = StepDeadline(60_000, nanoTime = nanos::get)
+            val failure = PlaytestError(kind, "Already classified", cause = TimeoutException("Original wait"))
+            val error = assertFailsWith<PlaytestError> {
+                deadline.run(compose) {
+                    deadline.call {
+                        nanos.set(60_001_000_000L)
+                        throw failure
+                    }
+                }
+            }
+            assertSame(failure, error)
         }
     }
 

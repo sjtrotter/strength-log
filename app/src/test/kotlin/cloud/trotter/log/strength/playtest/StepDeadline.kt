@@ -15,6 +15,7 @@ internal class StepDeadline(
 ) : IdlingResource {
     private val started = nanoTime()
     private var waitBudgetMs = Long.MAX_VALUE
+    private var completedCallTimeout: PlaytestError? = null
     private val remainingNanos: Long get() = timeoutMs * 1_000_000 - (nanoTime() - started)
     val expired: Boolean get() = remainingNanos <= 0
 
@@ -110,10 +111,14 @@ internal class StepDeadline(
         val result = try {
             block()
         } catch (error: Throwable) {
-            if (error.isWaitTimeout() || expired && error !is PlaytestError) throw timeout(error)
+            // Classified failures retain their kind, details, and original cause through nested calls.
+            if (error is PlaytestError) throw error
+            if (error.isWaitTimeout() || expired) throw timeout(error)
             throw error
         }
-        checkTime()
+        // Only a successful return earns this marker: other cause-less timeouts can come
+        // from checkTime(), an exhausted pre-call budget, or an interrupted storage wait.
+        if (expired) throw timeout().also { completedCallTimeout = it }
         return result
     }
 
@@ -121,7 +126,10 @@ internal class StepDeadline(
         block()
     } catch (error: PlaytestError) {
         // Allow for Espresso's whole milliseconds and Compose's currentTimeMillis expiry check.
-        if (error.kind == "timeout" && remainingNanos < 5_000_000 && waitBudgetMs < SELECTION_STALL_MS) {
+        // A completed operation exhausted the search budget regardless of how much it was given.
+        // Keep the stall cutoff for failed waits and pre-call deadline checks.
+        if (error.kind == "timeout" && remainingNanos < 5_000_000 &&
+            (error === completedCallTimeout || waitBudgetMs < SELECTION_STALL_MS)) {
             failure()?.let {
                 it.addSuppressed(error)
                 throw it
